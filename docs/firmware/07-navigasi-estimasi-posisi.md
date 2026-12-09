@@ -90,7 +90,7 @@ Sebuah kaskade bekerja jika setiap loop dalam **jauh lebih cepat** dari loop di 
 - loop sudut: konstanta waktu 0,33 s (≈ 0,5 Hz),
 - pasangan posisi-kecepatan XY: frekuensi alami ≈ 0,13 Hz.
 
-Laju **eksekusi** (berapa kali per detik loop dihitung) cukup 10-20 kali bandwidth loop itu. Posisi XY dengan bandwidth 0,13 Hz yang dihitung 50 Hz punya sampel ≈ 370 kali lebih rapat dari yang dibutuhkan. Menghitungnya 2000 Hz tidak memperbaiki apa pun, hanya membuang CPU. Yang membatasi kualitas hold posisi adalah **mutu estimasi** (bias, latensi, noise), bukan laju loop navigasi.
+Laju **eksekusi** (berapa kali per detik loop dihitung) cukup 10-20 kali bandwidth loop itu. Posisi XY dengan bandwidth 0,13 Hz yang dihitung 50 Hz punya laju eksekusi ≈ 385 kali bandwidth-nya, yaitu 20-40 kali lebih rapat dari yang dibutuhkan. Menghitungnya 2000 Hz tidak memperbaiki apa pun, hanya membuang CPU. Yang membatasi kualitas hold posisi adalah **mutu estimasi** (bias, latensi, noise), bukan laju loop navigasi.
 
 ## Matematika
 
@@ -194,7 +194,7 @@ Pembaruan EPE (`src/main/navigation/navigation_pos_estimator.c:462-465`):
 
 dengan target = max(akurasi sensor, |residual|) dan w = bobot posisi sensor (`src/main/navigation/navigation_pos_estimator.c:729`, `src/main/navigation/navigation_pos_estimator.c:636`, `src/main/navigation/navigation_pos_estimator.c:668`). Jadi EPH mendekati hAcc GPS dengan τ = 1 s, tetapi naik jika GPS dan estimasi berselisih lebih besar dari hAcc. EPV dengan baro mendekati max(`inav_baro_epv` = 100 cm, |residual|).
 
-Jika lebih dari 200 ms tidak ada koreksi, EPE naik 100 cm/s (`src/main/navigation/navigation_pos_estimator.c:776-779`). Estimasi dianggap valid selama EPE < `inav_max_eph_epv` = 1000 cm (`src/main/navigation/navigation_pos_estimator.c:522-528`, `src/main/fc/settings.yaml:2527`). Dari EPH 150 cm (GPS bagus), tanpa GPS sama sekali, estimasi masih "valid" selama 0,2 + (1000 − 150)/100 = **8,7 s**. Begitu GPS dianggap hilang (tidak ada sampel selama 1500 ms), koreksi XY gagal dan kecepatan diredam ke 0 dengan τ = 2 s (`src/main/navigation/navigation_pos_estimator.c:688-691`, `src/main/navigation/navigation_pos_estimator.c:802-806`), sehingga posisi estimasi praktis berhenti di dekat tempat terakhir. Selama 1500 ms pertama, flag GPS masih valid, koreksi dianggap berhasil, dan kecepatan terakhir terus diintegrasikan tanpa redaman.
+Jika lebih dari 200 ms tidak ada koreksi, EPE naik 100 cm/s (`src/main/navigation/navigation_pos_estimator.c:776-779`). Estimasi dianggap valid selama EPE < `inav_max_eph_epv` = 1000 cm (`src/main/navigation/navigation_pos_estimator.c:522-528`, `src/main/fc/settings.yaml:2527`). Dari EPH 150 cm (GPS bagus), tanpa GPS sama sekali, estimasi masih "valid" selama 0,2 + (1000 − 150)/100 = **8,7 s**. Begitu GPS dianggap hilang, koreksi XY gagal dan kecepatan diredam ke 0 dengan τ = 2 s (`src/main/navigation/navigation_pos_estimator.c:688-691`, `src/main/navigation/navigation_pos_estimator.c:802-806`), sehingga posisi estimasi praktis berhenti di dekat tempat terakhir. Kapan GPS dianggap hilang tergantung penyebabnya. Jika modul masih mengirim data tetapi fix hilang, flag GPS XY gugur sesudah 1500 ms tanpa sampel ber-fix (`INAV_GPS_TIMEOUT_MS`, `src/main/navigation/navigation_pos_estimator.c:500`). Jika komunikasi serial putus, driver GPS menghapus `SENSOR_GPS` sesudah 1000 ms tanpa pesan (`GPS_TIMEOUT`, `src/main/io/gps.c:582-587`, `src/main/io/gps_private.h:27`), sehingga redaman mulai ≈ 1000 ms. Sebelum itu flag GPS masih valid dan koreksi dianggap berhasil, jadi tidak ada redaman. Kecepatan estimasi tetap dipropagasi oleh akselerometer (jika heading dapat dipakai), tidak dibekukan.
 
 ### Kaskade posisi XY dengan angka
 
@@ -273,7 +273,7 @@ Yang terlihat dari tabel:
 
 - **Laju → sudut**: terpisah sangat jauh (puluhan Hz vs 0,5 Hz). Loop sudut melihat loop laju sebagai aktuator ideal.
 - **Sudut → kecepatan XY**: hanya ≈ 3 kali (0,49 vs 0,16 Hz). Ini sempit. Model penulis yang memasukkan lag loop sudut (τ 0,33 s) ke dinamika XY di atas tetap stabil: pasangan kutub lambat bergeser dari −0,50 ± 0,67j ke −0,52 ± 0,76j rad/s, kutub ketiga di −5,1 rad/s. Lag sudut hampir tidak mengubah respons hold. Tetapi jika loop sudut firmware Anda lebih lambat (mis. τ 1 s), pemisahan ini hilang dan hold posisi mulai berayun pelan.
-- **Laju eksekusi vs bandwidth**: 50 Hz vs 0,13 Hz = 370 kali. Delay *zero-order hold* setengah periode (10 ms) memberi fase 0,84 rad/s × 0,01 s = 0,5°. Tidak berarti. PT1 3 Hz pada kecepatan publikasi memberi atan(0,13/3) = 2,5°.
+- **Laju eksekusi vs bandwidth**: 50 Hz vs 0,13 Hz ≈ 385 kali. Delay *zero-order hold* setengah periode (10 ms) memberi fase 0,84 rad/s × 0,01 s = 0,5°. Tidak berarti. PT1 3 Hz pada kecepatan publikasi memberi atan(0,13/3) = 2,5°.
 - **Latensi GPS** jauh lebih mahal: 100 ms (angka asumsi penulis untuk modul u-blox, termasuk transfer serial) pada 0,13 Hz memberi 360° × 0,13 × 0,1 = 4,7°. Untung estimator menutupi sebagian besar latensi ini di frekuensi tinggi dengan akselerometer (lihat di bawah).
 
 Kesimpulan untuk firmware Anda: menjalankan loop posisi 50 Hz itu cukup. Yang harus 2000 Hz (atau setidaknya ≥ 500 Hz) adalah loop laju. Yang harus **halus dan tidak terlambat** adalah estimasi posisi/kecepatan yang masuk ke loop posisi.
@@ -309,7 +309,7 @@ Bagaimana INAV menanganinya:
 - **Efek bantalan udara** saat lepas landas: selama baro < tinggi baro saat disarm + 20 cm, residual baro memakai tinggi tanah, residual kecepatan baro nol, dan bias tidak diperbarui (`src/main/navigation/navigation_pos_estimator.c:602-641`).
 - Turunan baro mentah tidak pernah dipakai langsung untuk controller: noise baro σ = 10 cm pada 50 Hz memberi turunan dengan σ ≈ √2 × 10/0,02 = 707 cm/s. INAV memakai laju naik dari akselerometer, dikoreksi turunan baro yang sudah difilter dengan bobot 0,35.
 
-**3. Latensi GPS.** INAV 9.1.0 **tidak** mengompensasi latensi GPS: tidak ada buffer keadaan tertunda. Sampel GPS diberi cap waktu saat **diterima** (`src/main/navigation/navigation_pos_estimator.c:181`) dan langsung dibandingkan dengan estimasi saat ini. Satu-satunya penanganan waktu adalah membulatkan Δt antar sampel ke laju standar (4-50 Hz, ±10%, `src/main/navigation/navigation_pos_estimator.c:155-165`) supaya jitter serial tidak masuk ke Δt koreksi.
+**3. Latensi GPS.** INAV 9.1.0 **tidak** mengompensasi latensi GPS: tidak ada buffer keadaan tertunda. Sampel GPS diberi cap waktu saat **diterima** (`src/main/navigation/navigation_pos_estimator.c:181`) dan langsung dibandingkan dengan estimasi saat ini. Satu-satunya penanganan waktu adalah membulatkan Δt antar sampel ke laju standar (4, 5, 10, 20, 30, 40, 50 Hz, ±10%, `src/main/navigation/navigation_pos_estimator.c:155-165`). Laju default 8 Hz (125 ms) **tidak** ada di tabel itu, jadi dengan default INAV pembulatan tidak pernah berlaku dan Δt adalah selisih waktu kedatangan mentah (`src/main/navigation/navigation_pos_estimator.c:164`). Waktu kedatangan itu sendiri bergeser karena task GPS hanya dipoll 50 Hz (`src/main/fc/fc_tasks.c:539`): poll menambah latensi dan jitter sampai 20 ms.
 
 Akibatnya, dengan latensi τ_d (angka 100 ms di bawah adalah asumsi penulis):
 
@@ -391,7 +391,7 @@ void updatePositionEstimator(void)
 }
 ```
 
-Tiga langkah: baca IMU, perbarui estimasi, publikasikan. Komentar "loop rate (>100Hz)" menyatakan asumsi desainnya: prediksi harus jauh lebih cepat dari sensor acuan.
+Tiga langkah: baca IMU, perbarui estimasi, publikasikan. Komentar "loop rate (>100Hz)" di atas fungsi (`src/main/navigation/navigation_pos_estimator.c:982`) menyatakan asumsi desainnya: prediksi harus jauh lebih cepat dari sensor acuan.
 
 ### Topik IMU: memutar akselerometer ke bumi
 
@@ -571,7 +571,7 @@ static timeUs_t getGPSDeltaTimeFilter(timeUs_t dTus)
 }
 ```
 
-Komentar di atasnya (`src/main/navigation/navigation_pos_estimator.c:149-154`) menjelaskan alasannya: GPS mengirim pada laju yang tetap, tetapi waktu baca bergeser karena jitter interupsi, jadi Δt diganti dengan nilai nominal jika berada dalam ±10%. Ini **bukan** kompensasi latensi, hanya penghalus Δt.
+Komentar di atasnya (`src/main/navigation/navigation_pos_estimator.c:149-154`) menjelaskan alasannya: GPS mengirim pada laju yang tetap, tetapi waktu baca bergeser karena jitter interupsi, jadi Δt diganti dengan nilai nominal jika berada dalam ±10%. Ini **bukan** kompensasi latensi, hanya penghalus Δt. Catatan: default `gps_ublox_nav_hz` = 8 Hz (125 ms) jatuh di luar semua rentang di tabel (celahnya 110-180 ms dan 55-90 ms), sehingga baris 164 mengembalikan Δt terukur apa adanya. Δt itu adalah selisih waktu kedatangan, yang ber-jitter sampai ±20 ms karena task GPS hanya dipoll 50 Hz (`src/main/fc/fc_tasks.c:539`). Poll yang sama menambah latensi sampai 20 ms.
 
 ### Topik baro
 
