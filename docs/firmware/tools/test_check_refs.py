@@ -73,9 +73,34 @@ class T(unittest.TestCase):
         self.assertEqual(self.run_md(good, "03-x.md"), [])
 
     def test_units_hint_is_warning(self):
-        errs = self.run_md("Nilai `a.c:1` adalah 5 deg/s.\n")
-        self.assertTrue(any("units-hint" in e for e in errs))
-        self.assertEqual(check_refs.errors_only(errs), [])
+        for t in ("Set P=40 here.\n", "rate 200 saja\n", "gain P 40\n"):
+            errs = self.run_md(t)
+            self.assertTrue(any("units-hint" in e for e in errs), t)
+            self.assertEqual(check_refs.errors_only(errs), [])
+
+    def test_units_hint_quiet_with_unit(self):
+        for t in ("rate 200 deg/s\n", "P=40 (tanpa satuan)\n", "D=20 %\n", "tidak ada angka\n"):
+            self.assertEqual(self.run_md(t), [], t)
+
+    def test_indented_fence_checked(self):
+        bad = "- item\n\n  ```c\n  // a.c:2-3\n  l2\n  lX\n  ```\n"
+        self.assertEqual(self.rules(bad), ["quote-mismatch"])
+        ok = "- item\n\n  ```c\n  // a.c:2-3\n  l2\n  l3\n  ```\n"
+        self.assertEqual(self.run_md(ok), [])
+
+    def test_tilde_fence_checked(self):
+        self.assertEqual(self.rules("~~~c\n// a.c:2\nWRONG\n~~~\n"), ["quote-mismatch"])
+
+    def test_indented_fence_hides_h2(self):
+        good = "".join(f"## {s}\n" for s in SECS) + "  ```c\n## nope\n  ```\n"
+        self.assertEqual(self.run_md(good, "03-x.md"), [])
+
+    def test_malformed_header(self):
+        for h in ("// a.c:2 - 3", "/* a.c:2 */"):
+            self.assertEqual(self.rules(f"```c\n{h}\nl2\n```\n"), ["quote-header"], h)
+
+    def test_unclosed_fence(self):
+        self.assertEqual(self.rules("```c\n// a.c:2\nl2\n"), ["fence-unclosed"])
 
 
 if __name__ == "__main__":

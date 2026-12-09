@@ -7,10 +7,13 @@ QHEAD = re.compile(r"^//\s*([\w./-]+\.(?:c|h|js|yaml|md)):(\d+)(?:-(\d+))?\s*$")
 SECTIONS = ["Konsep", "Matematika", "Bedah kode", "Setting terkait", "Yang dicek di firmware Anda"]
 CHAPTER = re.compile(r"^0[0-8]-.*\.md$")
 MAX_QUOTE = 40
-# units-hint heuristic: a prose line giving a number with deg/degree/cm/dps but no
-# mention of the firmware scale (cdeg, decideg, centi, deci). Warning only.
-UNIT_NUM = re.compile(r"\d\s*(?:deg|°|cm\b|dps)", re.I)
-UNIT_SCALE = re.compile(r"cdeg|decideg|centi|deci", re.I)
+# units-hint heuristic: a prose line with a number next to P / I / D / rate
+# (e.g. "P=40", "rate 200") and no unit word on that line. Warning only.
+GAIN_NUM = re.compile(r"\b[PID]\s*[=:]?\s*\d")
+RATE_NUM = re.compile(r"\brate\s*[=:]?\s*\d", re.I)
+UNIT_WORD = re.compile(r"deg|°|dps|\bcm|\bm\b|\bm/s|Hz|µs|\bus\b|\bms\b|%|tanpa satuan|unitless", re.I)
+FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})")
+PATHLINE = re.compile(r"[\w./-]+\.(?:c|h|js|yaml|md):\d")
 
 _cache = {}
 
@@ -50,11 +53,17 @@ def check_file(md, src_root, cfg_root):
     i = 0
     while i < len(lines):
         line, n = lines[i], i + 1
-        if line.startswith("```"):
+        fm = FENCE.match(line)
+        if fm:
+            indent, mark = len(fm.group(1)), fm.group(2)
+            close = re.compile(r"^\s*" + re.escape(mark[0]) + "{%d,}\\s*$" % len(mark))
             j = i + 1
-            while j < len(lines) and not lines[j].startswith("```"):
+            while j < len(lines) and not close.match(lines[j]):
                 j += 1
-            body = [l.rstrip() for l in lines[i + 1:j]]
+            if j >= len(lines):
+                errs.append(f"{md}:{n}: fence-unclosed")
+                break
+            body = [re.sub(r"^\s{0,%d}" % indent, "", l).rstrip() for l in lines[i + 1:j]]
             m = QHEAD.match(body[0]) if body else None
             if m:
                 path, a, b = m.groups()
@@ -65,14 +74,16 @@ def check_file(md, src_root, cfg_root):
                     errs.append(f"{md}:{n + 1}: quote-too-long {len(got)} lines (max {MAX_QUOTE})")
                 elif want is not None and got != want:
                     errs.append(f"{md}:{n + 1}: quote-mismatch {path}:{a}{'-' + b if b else ''}")
+            elif body and body[0].lstrip().startswith(("//", "/*", "#")) and PATHLINE.search(body[0]):
+                errs.append(f"{md}:{n + 1}: quote-header malformed, expected '// path:N' or '// path:N-M'")
             i = j + 1
             continue
         if line.startswith("## "):
             h2s.append(line[3:].strip())
         for m in INLINE.finditer(line):
             errs += _ref(f"{md}:{n}", *m.groups(), src_root, cfg_root)[0]
-        if UNIT_NUM.search(line) and not UNIT_SCALE.search(line):
-            errs.append(f"{md}:{n}: units-hint number with unit but no scale (cdeg/decideg/centi) stated")
+        if (GAIN_NUM.search(line) or RATE_NUM.search(line)) and not UNIT_WORD.search(line):
+            errs.append(f"{md}:{n}: units-hint number next to P/I/D/rate with no unit word")
         i += 1
     if CHAPTER.match(base) and h2s != SECTIONS:
         errs.append(f"{md}:1: sections expected {SECTIONS}, got {h2s}")
