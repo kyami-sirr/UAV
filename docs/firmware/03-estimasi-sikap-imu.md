@@ -267,7 +267,7 @@ Tanpa magnetometer, satu-satunya sumber yaw absolut adalah GPS. *Course over gro
 Arah kemiringan baru bermakna jika quad memang miring, bergerak cukup cepat, dan tidak sedang bermanuver. Karena itu bobotnya, w_cog, adalah perkalian beberapa faktor:
 
 1. **Bobot relatif terhadap mag**: jika magnetometer dipakai, w_cog dikali `ahrs_gps_yaw_weight`/100 (default 100 = setara mag, `src/main/flight/imu.c:396`, `src/main/fc/settings.yaml:1582`).
-2. **Kecepatan**: v = (kecepatan udara + kecepatan tanah)/2, dalam cm/s. w = 0 di ≤ 400 cm/s (4 m/s), naik linier sampai 1 di ≥ 1000 cm/s (10 m/s) (`src/main/flight/imu.c:458`). Pada multirotor, kecepatan udara = kecepatan tanah, karena estimator angin hanya diperbarui untuk fixed-wing (`src/main/flight/wind_estimator.c:96`), jadi koreksi angin di `src/main/flight/imu.c:451-456` tidak aktif dan `ahrs_gps_yaw_windcomp` tidak berpengaruh.
+2. **Kecepatan**: vektor COG sendiri baru ada jika GPS heading valid, yang mensyaratkan `gpsSol.groundSpeed` ≥ 300 cm/s (3 m/s) (`src/main/io/gps.c:651-656`, `src/main/flight/imu.c:808`). Di atas gerbang itu, v = (kecepatan udara + kecepatan tanah)/2, dalam cm/s. w = 0 di ≤ 400 cm/s (4 m/s), naik linier sampai 1 di ≥ 1000 cm/s (10 m/s) (`src/main/flight/imu.c:458`). Pada multirotor, kecepatan udara = kecepatan tanah, karena estimator angin hanya diperbarui untuk fixed-wing (`src/main/flight/wind_estimator.c:96`), jadi koreksi angin di `src/main/flight/imu.c:451-456` tidak aktif dan `ahrs_gps_yaw_windcomp` tidak berpengaruh.
 3. **`imuCalculateMcCogWeight()`** (`src/main/flight/imu.c:352-360`): w_norm dari percepatan yang sudah dilewatkan PT1 3 Hz (seperti di atas, σ = 0,2 g), dikali faktor laju putar yang turun linier dari 1 di 0 deg/s sampai 0 di 4 × `ahrs_acc_ignore_rate` = **60 deg/s**. Faktor ini tidak bergantung pada status arming. Artinya: arah GPS hanya dipercaya saat quad terbang "lurus", dengan percepatan dekat 1 g dan tanpa putaran cepat.
 4. **`imuCalculateMcCogAccWeight()`** (`src/main/flight/imu.c:361-368`): sumber kedua, yaitu **arah percepatan dari GPS** (selisih `velNED` antar frame GPS, `src/main/flight/imu.c:713-722`). Saat quad berakselerasi, sumbu dorong miring ke arah percepatan, bukan ke arah kecepatan. Bobotnya w_acc_gps = clamp((a_z/g − 1) × 2, 0, 1), dengan a_z = komponen Z badan dari percepatan terukur (sudah PT1 3 Hz): 0 di a_z ≤ 1 g, 1 di a_z ≥ 1,5 g. Lalu dikali w_rate dengan pengali m = 4 (40-80 deg/s, hanya saat armed). Jika w_acc_gps > w_cog, vektor acuan diganti dengan arah percepatan GPS dan bobotnya dipakai (`src/main/flight/imu.c:466-473`).
 5. **Kemiringan**: k = Z bumi dari sumbu Z badan = cos(sudut miring). w dikali 0 jika miring ≤ 10° (k ≥ cos 10° = 0,985), naik linier (dalam kosinus) sampai 1 di ≥ 20° (k ≤ cos 20° = 0,940) (`src/main/flight/imu.c:83-84`, `src/main/flight/imu.c:475`). Di bawah 10° arah kemiringan terlalu berisik untuk dipakai.
@@ -448,9 +448,9 @@ Fungsi ini memutuskan sumber yang dipakai: akselerometer, magnetometer, COG, dan
     }
 ```
 
-1. Jika ada GPS heading yang valid (fix 3D dan ≥ 6 satelit, `src/main/io/gps.c:651-656`) dan heading sudah diinisialisasi, COG diubah ke vektor (−cos COG, sin COG, 0). Tanda minus pada X mengikuti konvensi sumbu INAV (komentar di baris 823).
-2. Jika heading belum diinisialisasi dan **tidak ada mag**, quaternion langsung disusun ulang dari roll dan pitch saat ini dengan yaw = `gpsSol.groundCourse` (`src/main/flight/imu.c:246-267`), dan target heading hold di-reset. Pada multirotor tanpa mag, ini terjadi begitu GPS mendapat fix pertama, walaupun quad masih diam. *Catatan penulis:* COG saat diam bergantung pada perilaku receiver GPS. Sesudah itu yaw hanya terkoreksi saat w_cog > 0 (terbang ≥ 4 m/s dan miring ≥ 10°).
-3. Tanpa GPS dan belum armed: cabang `STATE(AIRPLANE)` hanya untuk fixed-wing. Untuk multirotor tanpa mag, perintah stik kalibrasi kompas dipakai untuk mengatur yaw = 0 (utara).
+1. Jika ada GPS heading yang valid (fix dengan ≥ 6 satelit atau `GPS_ESTIMATED_FIX`, **dan** `gpsSol.groundSpeed` ≥ 300 cm/s = 3 m/s, `src/main/io/gps.c:651-656`) dan heading sudah diinisialisasi, COG diubah ke vektor (−cos COG, sin COG, 0). Tanda minus pada X mengikuti konvensi sumbu INAV (komentar di baris 823).
+2. Jika heading belum diinisialisasi dan **tidak ada mag**, quaternion langsung disusun ulang dari roll dan pitch saat ini dengan yaw = `gpsSol.groundCourse` (`src/main/flight/imu.c:246-267`), dan target heading hold di-reset. Pada multirotor tanpa mag, ini terjadi pertama kali quad bergerak ≥ 3 m/s dengan fix, bukan saat fix didapat dan bukan saat diam. Sesudah itu yaw hanya terkoreksi saat w_cog > 0 (terbang ≥ 4 m/s dan miring ≥ 10°).
+3. Tanpa GPS heading yang valid dan belum armed: cabang ini berjalan setiap kali tidak ada GPS heading valid, termasuk saat GPS punya fix tetapi quad diam atau bergerak < 3 m/s. Cabang `STATE(AIRPLANE)` hanya untuk fixed-wing. Untuk multirotor tanpa sensor mag, perintah stik kalibrasi kompas mengatur yaw = 0 (utara). Ini juga berlaku untuk quad dengan GPS yang sedang diam.
 
 ```c
 // src/main/flight/imu.c:850-860
@@ -467,7 +467,7 @@ Fungsi ini memutuskan sumber yang dipakai: akselerometer, magnetometer, COG, dan
     }
 ```
 
-`imuCalculateFilters()` menjalankan PT1 3 Hz pada laju putar, percepatan, dan vektor heading (`src/main/flight/imu.c:685-700`). Salinan terfilter ini hanya dipakai untuk **menghitung bobot**, bukan untuk integrasi. GPS dianggap "dipercaya" jika sensor ada, fix, dan ≥ 6 satelit (`src/main/flight/imu.c:343-350`). Dalam kasus itu, percepatan GPS dihitung:
+`imuCalculateFilters()` menjalankan PT1 3 Hz pada laju putar, percepatan, dan vektor heading (`src/main/flight/imu.c:685-700`). Salinan terfilter ini hanya dipakai untuk **menghitung bobot**, bukan untuk integrasi. GPS dianggap "dipercaya" jika sensor ada, fix, dan ≥ 6 satelit, atau jika status `GPS_ESTIMATED_FIX` aktif (`src/main/flight/imu.c:343-350`, `USE_GPS_FIX_ESTIMATION` didefinisikan di `src/main/target/common.h:59`). Berbeda dengan GPS heading, syarat ini tidak menuntut kecepatan minimum. Dalam kasus itu, percepatan GPS dihitung:
 
 ```c
 // src/main/flight/imu.c:702-725
@@ -782,7 +782,7 @@ Blok yaw dijalankan jika setidaknya satu dari mag, COG, atau percepatan GPS dibe
             }
 ```
 
-*Catatan penulis:* hanya `vHeadingEF.z` yang dinolkan. Jika acuan berasal dari `vCOGAcc` (percepatan GPS), komponen Z-nya (percepatan vertikal GPS) tidak dinolkan sebelum perkalian silang, sehingga error bisa punya komponen di luar sumbu yaw yang ikut menggeser roll/pitch dengan gain Kp_mag. Efeknya kecil karena bobot ini hanya aktif saat miring > 10° dan a_z > 1 g, tetapi ini berbeda dari jalur COG kecepatan, yang Z-nya selalu 0 (`src/main/flight/imu.c:825`).
+*Catatan penulis:* hanya `vHeadingEF.z` yang dinolkan. Jika acuan berasal dari `vCOGAcc` (percepatan GPS), komponen Z-nya (percepatan vertikal GPS) tidak dinolkan sebelum perkalian silang, sehingga error bisa punya komponen di luar sumbu yaw yang ikut menggeser roll/pitch dengan gain Kp_mag. Komponen Z itu adalah Δv_down/Δt dari GPS (`src/main/flight/imu.c:717`), dalam konvensi NED (Z ke bawah), sedangkan kerangka bumi IMU memakai Z ke atas (`src/main/flight/imu.c:69-73`). Gerbang bobotnya (miring > 10° dan a_z badan > 1 g, penuh di ≥ 20° dan ≥ 1,5 g) justru kasus *punch-out* atau menanjak agresif, saat percepatan vertikal GPS besar. Perkiraan penulis: pada 1,5 g dan miring 20°, percepatan mendatar ≈ 1,5 × sin 20° = 0,51 g dan vertikal ≈ 1,5 × cos 20° − 1 = 0,41 g, sehingga z ternormalisasi ≈ 0,63. Kebocoran ke roll/pitch ≈ Kp_mag × 0,63 ≈ 0,126 rad/s ≈ **7 deg/s**, sementara bobot akselerometer pada 1,5 g hanya ≈ 0,044, sehingga hampir tidak ada yang menahannya. Angka ini belum diverifikasi dengan log. Jalur COG kecepatan tidak punya masalah ini karena Z-nya selalu 0 (`src/main/flight/imu.c:825`).
 
 ### Langkah 1: P dan I untuk heading
 
