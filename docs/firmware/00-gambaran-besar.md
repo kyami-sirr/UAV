@@ -403,7 +403,7 @@ Ini adalah urutan resmi yang dirujuk bab lain. Asumsinya quad multirotor dengan 
 9. **Kompensasi throttle saat miring dan pembatas daya** (`src/main/fc/fc_core.c:986-990`).
 10. **PID.** `pidController(dT)` (`src/main/fc/fc_core.c:993`). Ia membaca gyro yang sudah difilter, `pidState[axis].gyroRate = gyro.gyroADCf[axis]` (`src/main/flight/pid.c:1245`). Lalu ia menjalankan loop sudut untuk mode ANGLE/HORIZON (`src/main/flight/pid.c:1280-1300`) dan akhirnya rate controller per sumbu (`src/main/flight/pid.c:1318-1327`). Hasilnya ada di `axisPID[]` (`src/main/flight/pid.c:955`). Lihat [04-pid.md](04-pid.md).
 11. **Mixer.** `mixTable()` (`src/main/fc/fc_core.c:995`) menggabungkan `axisPID[]` dan throttle menjadi `motor[i]` (`src/main/flight/mixer.c:628`). Lihat [05-mixer.md](05-mixer.md).
-12. **Tulis motor.** `writeMotors()` (`src/main/fc/fc_core.c:1019-1021`) mengubah skala `motor[i]` lalu memanggil `pwmWriteMotor()` (`src/main/flight/mixer.c:447`). Untuk protokol analog (PWM/OneShot/Multishot), nilai langsung ditulis ke register compare timer (`src/main/drivers/pwm_output.c:207-211`). Untuk DShot, nilai hanya disimpan (`src/main/drivers/pwm_output.c:424-429`).
+12. **Tulis motor.** `writeMotors()` (`src/main/fc/fc_core.c:1010-1012`) mengubah skala `motor[i]` lalu memanggil `pwmWriteMotor()` (`src/main/flight/mixer.c:447`). Untuk protokol analog (PWM/OneShot/Multishot), nilai langsung ditulis ke register compare timer (`src/main/drivers/pwm_output.c:207-211`). Untuk DShot, nilai hanya disimpan (`src/main/drivers/pwm_output.c:424-429`).
 13. **Kirim DShot (hanya untuk DShot).** Setelah task realtime selesai, scheduler memanggil `taskRunRealtimeCallbacks()` (`src/main/scheduler/scheduler.c:314-317`). Fungsi itu memanggil `pwmCompleteMotorUpdate()` (`src/main/fc/fc_core.c:1045-1047`), yang mengirim frame DMA jika interval protokol sudah lewat (`src/main/drivers/pwm_output.c:530-535`). Lihat [06-output-motor.md](06-output-motor.md).
 14. **Sisa iterasi:** deteksi mendarat (`src/main/fc/fc_core.c:1024-1026`) dan blackbox (`src/main/fc/fc_core.c:1028-1032`).
 
@@ -428,15 +428,20 @@ Bagian inti task PID, langsung dari kode:
 ```
 
 ```c
-// src/main/fc/fc_core.c:1015-1021
-    if (isServoOutputEnabled()) {
-        writeServos();
-    }
+// src/main/fc/fc_core.c:1004-1013
+#ifdef USE_SIMULATOR
+    if (!ARMING_FLAG(SIMULATOR_MODE_HITL)) {
+        if (isServoOutputEnabled()) {
+            writeServos();
+        }
 
-    if (motorControlEnable) {
-        writeMotors();
+        if (motorControlEnable) {
+            writeMotors();
+        }
     }
 ```
+
+Cabang `#ifdef USE_SIMULATOR` ini yang selalu ter-compile, karena `USE_SIMULATOR` didefinisikan tanpa syarat untuk semua target (`src/main/target/common.h:181`). Cabang `#else` (`src/main/fc/fc_core.c:1014-1022`) tidak pernah dipakai. Penjaga `!ARMING_FLAG(SIMULATOR_MODE_HITL)` tidak berpengaruh di luar mode simulator HITL, jadi saat terbang normal `writeServos()` dan `writeMotors()` dipanggil seperti biasa, tetap dengan syarat `isServoOutputEnabled()` dan `motorControlEnable`.
 
 ### Diagram jalur data
 
