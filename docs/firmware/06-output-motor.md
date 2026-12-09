@@ -4,7 +4,7 @@ Bab ini membedah langkah terakhir loop kontrol INAV 9.1.0: bagaimana angka `moto
 
 Posisi bab ini di dalam satu iterasi ada di [urutan kanonik bab 00](00-gambaran-besar.md#urutan-kanonik-satu-iterasi), langkah 12 (tulis motor, di akhir task PID) dan langkah 13 (kirim frame DShot, di *realtime callback* scheduler). Urutan itu tidak diulang di sini. Bagaimana `motor[i]` dihitung, termasuk skala ulang ke rentang DShot 48-2047 di `writeMotors()`, ada di [05-mixer.md](05-mixer.md#konversi-ke-dshot). Bab ini mulai dari nilai yang sudah diskalakan itu.
 
-Semua path relatif terhadap `inav-src/` (INAV 9.1.0, commit e519b69). Hanya jalur multirotor (quad X) yang dibahas. Contoh register timer dan DMA memakai STM32F4 (driver *stdperiph*, `cmake/stm32f4.cmake:48`). F7/H7 memakai `timer_impl_hal.c` dengan logika yang sama, dan tidak dibedah. Keluaran servo (pesawat) hanya disebut sekilas.
+Semua path relatif terhadap `inav-src/` (INAV 9.1.0, commit e519b69), kecuali path yang diawali `configurator/`, yang relatif terhadap root repo ini. Hanya jalur multirotor (quad X) yang dibahas. Contoh register timer dan DMA memakai STM32F4 (driver *stdperiph*, `cmake/stm32f4.cmake:48`). F7/H7 memakai `timer_impl_hal.c` dengan logika yang sama, dan tidak dibedah. Keluaran servo (pesawat) hanya disebut sekilas.
 
 ## Konsep
 
@@ -84,7 +84,7 @@ Ini jawaban langsung untuk pertanyaan "apakah tulis motor sinkron dengan loop PI
 - **Penulisan nilai sinkron**: `writeMotors()` dipanggil sekali di setiap iterasi task PID, sesudah `mixTable()` ([00, langkah 12](00-gambaran-besar.md#urutan-kanonik-satu-iterasi)). Pada default `looptime` 500 µs, itu 2000 kali per detik.
 - **Pengiriman ke ESC tidak sinkron.**
   - *Analog*: timer berjalan bebas dengan periodenya sendiri (1000 µs untuk OneShot125). Fasenya tidak dikunci ke loop PID. CCR yang ditulis CPU baru dipakai di awal periode timer berikutnya, yang bisa jatuh kapan saja antara 0 dan 1 periode setelah penulisan. Karena loop PID (2000 Hz) lebih cepat daripada OneShot125 (1000 Hz), kira-kira setiap nilai kedua ditimpa sebelum sempat keluar.
-  - *DShot*: frame dikirim oleh `pwmCompleteMotorUpdate()`, yang dipanggil scheduler setiap kali tidak ada task yang perlu jalan, dan sesudah setiap task realtime (GYRO atau PID) yang terlambat dari jadwalnya (`src/main/scheduler/scheduler.c:314-317`). Fungsi itu hanya mengirim jika sudah lewat lebih dari `1000000 / laju` µs sejak frame terakhir (`src/main/drivers/pwm_output.c:530-533`). Jadi frame keluar dengan laju DShot sendiri (≤ 8000 Hz untuk DSHOT300) dan setiap nilai PID dikirim beberapa kali berturut-turut.
+  - *DShot*: frame dikirim oleh `pwmCompleteMotorUpdate()`, yang dipanggil scheduler setiap kali tidak ada task yang perlu jalan, dan sesudah setiap kali task GYRO atau PID jalan (`src/main/scheduler/scheduler.c:314-317`). Task realtime hanya dipilih jika sudah lewat jadwal, dan pemilihan itu selalu menyalakan `forcedRealTimeTask` (`src/main/scheduler/scheduler.c:258-265`). Fungsi itu hanya mengirim jika sudah lewat lebih dari `1000000 / laju` µs sejak frame terakhir (`src/main/drivers/pwm_output.c:530-533`). Jadi frame keluar dengan laju DShot sendiri (≤ 8000 Hz untuk DSHOT300) dan setiap nilai PID dikirim beberapa kali berturut-turut.
 
 INAV tidak berusaha menyelaraskan frame dengan akhir task PID. Delay tambahannya kecil untuk DShot (puluhan µs, lihat [Matematika](#delay-tambahan-per-protokol)), jadi itu tidak masalah. Untuk PWM lambat, ketidaksinkronan ini yang membuat delay-nya besar.
 
@@ -125,7 +125,9 @@ Satu rotor tunggal yang stabil dengan sinyal yang sama tidak membantah ini: stab
 
 ### Keluaran mati secara default: fitur `PWM_OUTPUT_ENABLE`
 
-Pada konfigurasi bawaan firmware, pin motor **tidak** mengeluarkan sinyal. `pwmMotorConfig()` dipanggil dengan `enableOutput = feature(FEATURE_PWM_OUTPUT_ENABLE)` (`src/main/drivers/pwm_mapping.c:412`). Jika fitur itu mati, pin dijadikan GPIO open-drain dan ditarik rendah (`src/main/drivers/pwm_output.c:189-196`). Timer tetap dikonfigurasi, tetapi tidak terhubung ke pin. Fitur ini tidak ada di `DEFAULT_FEATURES` (`src/main/fc/config.c:80-81`, `src/main/target/common.h:47`). Configurator menyalakannya lewat bit 28 (`src/main/fc/config.h:63`, `configurator/js/fc.js:643`). Ini pengaman agar ESC tidak menerima sinyal sebelum konfigurasi selesai.
+Pada konfigurasi bawaan firmware, pin motor **tidak** mengeluarkan sinyal. `pwmMotorConfig()` dipanggil dengan `enableOutput = feature(FEATURE_PWM_OUTPUT_ENABLE)` (`src/main/drivers/pwm_mapping.c:412`). Jika fitur itu mati, pin dijadikan GPIO open-drain dan ditarik rendah (`src/main/drivers/pwm_output.c:189-196`). Timer tetap dikonfigurasi, tetapi tidak terhubung ke pin. Fitur ini tidak ada di `DEFAULT_FEATURES` (`src/main/fc/config.c:80-81`, `src/main/target/common.h:47`). Fitur ini bit 28 (`src/main/fc/config.h:63`), dan **tidak ada yang menyalakannya otomatis**. `configurator/js/fc.js:643` hanya tabel nama fitur. Pengguna harus mencentang "Enable motor and servo output" di tab Outputs Configurator (`configurator/tabs/outputs.html:11`, label di `configurator/locale/en/messages.json:942-946`), atau mengetik `feature PWM_OUTPUT_ENABLE` di CLI (nama fitur di `src/main/fc/cli.c:167`) lalu `save`. Tab Setup hanya mencetak peringatan merah di log (`configurator/tabs/setup.js:71-73`). Ini pengaman agar servo dan ESC tidak menerima sinyal langsung setelah flashing.
+
+Yang perlu diperhatikan: **arming tidak diblokir**. Init keluaran tetap dianggap berhasil, karena `src/main/fc/fc_init.c:324-329` hanya menandai `ARMING_DISABLED_PWM_OUTPUT_ERROR` jika init timer gagal, bukan jika pin dimatikan. Quad bisa di-arm, dan motornya diam saja. Sensor telemetri ESC juga menolak mulai jika fitur ini mati (`src/main/sensors/esc_sensor.c:211`).
 
 ## Matematika
 
@@ -236,9 +238,11 @@ Delay yang dihitung di sini adalah delay **di atas** delay ZOH loop PID sendiri 
 
   τ_rata ≈ I/2 + t_frame,  τ_terburuk ≈ I + t_frame
 
+Model delay di atas adalah turunan bab ini dari perilaku kode (preload CCR, gerbang laju DShot), bukan rumus yang ada di INAV. Untuk DShot, suku I/2 cenderung pesimistis: callback berjalan tepat sesudah task PID, jadi jika gerbang sudah lewat, frame keluar segera dan tunggunya mendekati nol.
+
 Keterlambatan fase di 30 Hz (frekuensi pembanding yang sama dengan bab 02): φ = 360 · 30 · τ = 10,8° per ms.
 
-| Protokol | T atau I | t_pulsa / t_frame (tengah rentang) | τ rata-rata | τ terburuk | φ rata-rata di 30 Hz | Dalam periode loop 500 µs |
+| Protokol | T atau I | t_pulsa / t_frame (tengah rentang) | τ rata-rata | τ terburuk (pulsa maksimum) | φ rata-rata di 30 Hz | Dalam periode loop 500 µs |
 |---|---|---|---|---|---|---|
 | Servo 50 Hz (bukan INAV) | 20000 µs | 1500 µs | 11500 µs | 22000 µs | 124° | 23 |
 | STANDARD 400 Hz | 2500 µs | 1500 µs | 2750 µs | 4500 µs | 29,7° | 5,5 |
@@ -248,7 +252,7 @@ Keterlambatan fase di 30 Hz (frekuensi pembanding yang sama dengan bab 02): φ =
 | DSHOT300 | 125 µs | 53,3 µs | 116 µs | 178 µs | 1,25° | 0,23 |
 | DSHOT600 | 62 µs | 26,7 µs | 58 µs | 89 µs | 0,62° | 0,12 |
 
-Untuk analog, lebar pulsa bergantung throttle. Kolom "tengah rentang" memakai perintah 1500 µs. Untuk STANDARD dan servo pada throttle penuh, tambah 500 µs ke τ.
+Untuk analog, lebar pulsa bergantung throttle. Kolom "tengah rentang" dan τ rata-rata memakai perintah 1500 µs. Kolom τ terburuk memakai periode penuh ditambah pulsa maksimum (2000 µs untuk STANDARD dan servo, 250 µs untuk ONESHOT125, 25 µs untuk MULTISHOT). Untuk DShot, durasi frame tidak bergantung throttle.
 
 Angka DShot di atas mengasumsikan scheduler memanggil `pwmCompleteMotorUpdate()` cukup sering. Callback itu tidak dipanggil jika scheduler sedang menjalankan task non-realtime (`src/main/scheduler/scheduler.c:314`), jadi task lambat (misalnya OSD atau serial) bisa menunda satu frame. Untuk analog, jitter seperti itu tidak menambah delay karena timer mengeluarkan pulsa sendiri.
 
@@ -829,7 +833,7 @@ Counter timer di-reset ke 0, lalu permintaan DMA dari event *compare* (`TIM_DMA_
     }
 ```
 
-Baris 314: callback realtime dijalankan jika (a) tidak ada task yang perlu jalan (scheduler sedang menganggur dan memutar `while(true)` di `main()`), atau (b) task yang baru saja jalan adalah task realtime yang terlambat dari jadwalnya. Task GYRO dan PID keduanya `TASK_PRIORITY_REALTIME` (`src/main/fc/fc_tasks.c:476-487`). Jadi setelah task PID menulis motor, callback biasanya langsung dipanggil di panggilan `scheduler()` yang sama. Jika gerbang laju sudah lewat, frame baru keluar segera setelah task PID selesai (sisa task sesudah `writeMotors()` hanya deteksi mendarat dan blackbox, `src/main/fc/fc_core.c:1024-1032`). Jika belum, frame keluar di panggilan berikutnya yang melewati gerbang, paling lambat sekitar satu interval kemudian.
+Baris 314: callback realtime dijalankan jika (a) tidak ada task yang perlu jalan (scheduler sedang menganggur dan memutar `while(true)` di `main()`), atau (b) task yang baru saja jalan adalah task realtime. Task GYRO dan PID keduanya `TASK_PRIORITY_REALTIME` (`src/main/fc/fc_tasks.c:476-487`). Task realtime hanya pernah dipilih lewat jalur "terlambat dari jadwal", yang selalu menyalakan `forcedRealTimeTask` (`src/main/scheduler/scheduler.c:258-265`). Jadi callback jalan **setiap kali** task GYRO atau PID jalan, dan setelah task PID menulis motor, callback dipanggil di panggilan `scheduler()` yang sama. Jika gerbang laju sudah lewat, frame baru keluar segera setelah task PID selesai (sisa task sesudah `writeMotors()` hanya deteksi mendarat dan blackbox, `src/main/fc/fc_core.c:1024-1032`). Jika belum, frame keluar di panggilan berikutnya yang melewati gerbang, paling lambat sekitar satu interval kemudian.
 
 Isi callback-nya (`src/main/fc/fc_core.c:1037-1052`): `pwmCompleteMotorUpdate()` (baris 1046) lalu `escSensorUpdate()` (baris 1050), yang mengurus permintaan telemetri ESC serial.
 
@@ -930,7 +934,7 @@ Alat yang dibutuhkan: logic analyzer murah (8 kanal, 24 MS/s, dengan PulseView/s
 - **LEDC** cocok untuk protokol analog (OneShot125, Multishot, PWM 400 Hz). Seperti preload CCR di INAV, duty baru LEDC umumnya baru dipakai di awal periode berikutnya, jadi delay rata-ratanya sama dengan rumus analog di atas (T/2 + lebar pulsa). LEDC tidak bisa membuat DShot dengan andal, karena DShot butuh lebar pulsa berbeda di setiap periode 3,3 µs, dan CPU tidak bisa memperbarui duty secepat itu.
 - **RMT** (*Remote Control Transceiver*) cocok untuk DShot. RMT mengirim deret pasangan (level, durasi) dari memori tanpa CPU, persis peran DMA+timer di INAV. Dengan clock 80 MHz, satu tick 12,5 ns. DSHOT300: bit = 267 tick, tinggi bit 0 = 93 tick (35%), tinggi bit 1 = 187 tick (70%) kalau mengikuti rasio INAV. ESP-IDF punya contoh encoder DShot untuk RMT (`examples/peripherals/rmt/dshot_esc` di ESP-IDF v5.x). Pakai empat kanal RMT, satu per motor, dan mulai keempatnya berurutan dalam satu fungsi agar frame keluar hampir bersamaan, seperti `src/main/drivers/pwm_output.c:569-573`.
 - **MCPWM** adalah alternatif untuk analog jika kanal LEDC dipakai hal lain. Pengukurannya sama dengan butir 1.
-- Jangan memulai transmisi RMT baru sebelum frame sebelumnya selesai. INAV menjaga ini dengan interval ≥ 2 × durasi frame (`src/main/drivers/pwm_output.c:531`). Di ESP32, kirim frame paling cepat tiap 125 µs untuk DSHOT300, atau sekali per iterasi loop 2000 Hz (500 µs), yang sudah cukup.
+- Jangan memulai transmisi RMT baru sebelum frame sebelumnya selesai. Di INAV, interval ≥ 2 × durasi frame hanyalah akibat dari laju tetap per protokol (`src/main/drivers/pwm_output.c:531`), bukan penjaga yang disengaja. Penjaga sebenarnya adalah `impl_timerPWMPrepareDMA()` yang menghentikan transfer yang masih berjalan sebelum frame baru dimulai (`src/main/drivers/timer_impl_stdperiph.c:520-524`), dengan risiko frame lama terpotong. Di ESP32, kirim frame paling cepat tiap 125 µs untuk DSHOT300, atau sekali per iterasi loop 2000 Hz (500 µs), yang sudah cukup.
 - Jika firmware Anda berhenti menulis lama (misalnya menulis flash/NVS, atau WiFi memblokir task), ESC DShot kehilangan sinyal. INAV mengatasi ini dengan DMA sirkular saat menulis EEPROM (`src/main/config/config_eeprom.c:325-330`). Di ESP32, setara-nya adalah mode *loop* RMT yang mengulang frame "stop", atau jangan menulis flash saat armed.
 
 ### 6. Anggaran delay total gyro → motor
