@@ -1330,7 +1330,13 @@ Bagian ini merangkum jejak lengkap satu sampel gyro dan satu sampel acc. Setiap 
 | 6 | ÷ 2048 | g | `src/main/sensors/acceleration.c:582` |
 | 7 | deteksi clip, getaran, LPF, notch | g | `src/main/sensors/acceleration.c:586-614` |
 
-Catatan: jalur acc memakai `accADC[]` statis (`src/main/sensors/acceleration.c:74`) sebagai buffer kerja, termasuk untuk `getPrimaryAxisIndex(accADC)` saat stick/MSP memulai kalibrasi. Pada saat itu `accADC` berisi nilai **sesudah** koreksi dan rotasi dari siklus terakhir, bukan nilai mentah (`src/main/sensors/acceleration.c:367`). Untuk memilih posisi, perbedaan ini tidak berpengaruh.
+Catatan: jalur acc memakai `accADC[]` statis (`src/main/sensors/acceleration.c:74`) sebagai buffer kerja, termasuk untuk `getPrimaryAxisIndex(accADC)` saat stick/MSP memulai kalibrasi. Pada saat itu `accADC` berisi nilai **sesudah** koreksi dan rotasi dari siklus terakhir, bukan nilai mentah (`src/main/sensors/acceleration.c:367`). `getPrimaryAxisIndex` lalu menerapkan `accAlign` **sekali lagi** (`src/main/sensors/acceleration.c:346`). Jadi jalur *start* melihat orientasi sensor dua kali plus orientasi board. Sebaliknya, jalur *pengumpulan* melihat nilai mentah + orientasi sensor satu kali, karena `accADC` baru diisi ulang dari chip (`src/main/sensors/acceleration.c:568`) sebelum `performAcclerationCalibration()` (`src/main/sensors/acceleration.c:573`) dan baru dirotasi sesudahnya (`src/main/sensors/acceleration.c:577-578`). Akibatnya:
+
+- **Aman** hanya untuk orientasi sensor tanpa FLIP (`CW0/90/180/270_DEG`) **dan** `align_board_roll/pitch` = 0. Rotasi Z yang diterapkan dua kali tidak mengubah tanda Z, jadi indeks 0 ("Top+up") tetap terbaca benar.
+- **Salah** untuk target dengan `*_FLIP` (40 file `target.h` di 9.1.0, mis. `src/main/target/MATEKF405SE/target.h:47` `CW0_DEG_FLIP`, `src/main/target/TBS_LUCID_H7_V3/target.h:106-107`). Setiap varian FLIP yang diterapkan dua kali membatalkan pembalikan Z, sehingga board yang dipegang atas-menghadap-atas terbaca indeks 1. Hal yang sama terjadi pada board yang dipasang terbalik lewat `align_board_roll/pitch`, karena jalur start ikut melihat rotasi board sedangkan jalur pengumpulan tidak.
+- Dampaknya ada di gerbang start (`src/main/sensors/acceleration.c:374-389`). Jika acc sudah terkalibrasi, start dari posisi atas ditolak. Kalibrasi ulang hanya bisa dimulai saat board dipegang **terbalik**, dan data lama di-reset di posisi itu. Klasifikasi saat pengumpulan tetap benar, jadi sampel yang tersimpan tidak salah tempat.
+
+Ini kejanggalan laten kedua di INAV 9.1.0, setelah validasi NaN/Inf di atas.
 
 ## Setting terkait
 
