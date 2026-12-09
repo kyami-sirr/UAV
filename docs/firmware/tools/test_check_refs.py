@@ -1,0 +1,82 @@
+import os, sys, tempfile, unittest
+sys.path.insert(0, os.path.dirname(__file__))
+import check_refs
+
+A = ["l1", "l2", "l3", "l4", "l5"]
+SECS = ["Konsep", "Matematika", "Bedah kode", "Setting terkait", "Yang dicek di firmware Anda"]
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.src = os.path.join(self.d.name, "src")
+        self.cfg = os.path.join(self.d.name, "cfg")
+        os.makedirs(self.src)
+        os.makedirs(self.cfg)
+        with open(os.path.join(self.src, "a.c"), "w") as f:
+            f.write("\n".join(A) + "\n")
+        with open(os.path.join(self.cfg, "c.js"), "w") as f:
+            f.write("x\ny\n")
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def run_md(self, text, name="09-x.md"):
+        p = os.path.join(self.d.name, name)
+        with open(p, "w") as f:
+            f.write(text)
+        return check_refs.check([p], self.src, self.cfg)
+
+    def rules(self, text, name="09-x.md"):
+        return [e.split(": ")[1].split(" ")[0] for e in self.run_md(text, name)
+                if "units-hint" not in e]
+
+    def test_good_inline(self):
+        self.assertEqual(self.run_md("see `a.c:3`\n"), [])
+
+    def test_range(self):
+        self.assertEqual(self.rules("`a.c:9`\n"), ["ref-range"])
+
+    def test_missing(self):
+        self.assertEqual(self.rules("`b.c:1`\n"), ["ref-missing"])
+
+    def test_configurator_prefix(self):
+        self.assertEqual(self.run_md("`configurator/c.js:2`\n"), [])
+        self.assertEqual(self.rules("`configurator/c.js:3`\n"), ["ref-range"])
+
+    def test_quote_ok_and_mismatch(self):
+        ok = "```c\n// a.c:2-3\nl2\nl3  \n```\n"
+        self.assertEqual(self.run_md(ok), [])
+        self.assertEqual(self.rules(ok.replace("l3", "lX")), ["quote-mismatch"])
+
+    def test_quote_single_line(self):
+        self.assertEqual(self.run_md("```c\n// a.c:2\nl2\n```\n"), [])
+
+    def test_inline_in_code_ignored(self):
+        self.assertEqual(self.run_md("```c\nint x = b.c:1;\n```\n"), [])
+
+    def test_quote_too_long(self):
+        with open(os.path.join(self.src, "big.c"), "w") as f:
+            f.write("\n".join(f"n{i}" for i in range(50)) + "\n")
+        body = "\n".join(f"n{i}" for i in range(41))
+        self.assertEqual(self.rules(f"```c\n// big.c:1-41\n{body}\n```\n"), ["quote-too-long"])
+
+    def test_sections(self):
+        good = "".join(f"## {s}\n" for s in SECS)
+        bad = "".join(f"## {s}\n" for s in reversed(SECS))
+        self.assertEqual(self.run_md(good, "03-x.md"), [])
+        self.assertEqual(self.rules(bad, "03-x.md"), ["sections"])
+        self.assertEqual(self.run_md("", "09-x.md"), [])
+
+    def test_hash_in_code_not_h2(self):
+        good = "".join(f"## {s}\n" for s in SECS) + "```c\n## nope\n```\n"
+        self.assertEqual(self.run_md(good, "03-x.md"), [])
+
+    def test_units_hint_is_warning(self):
+        errs = self.run_md("Nilai `a.c:1` adalah 5 deg/s.\n")
+        self.assertTrue(any("units-hint" in e for e in errs))
+        self.assertEqual(check_refs.errors_only(errs), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
