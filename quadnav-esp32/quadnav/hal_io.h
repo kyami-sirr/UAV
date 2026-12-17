@@ -7,7 +7,7 @@ void ppmBegin();
 void rcSnapshot(qn::RcInput* rc);  // last complete frame + its age
 uint32_t ppmFramesDropped();
 
-void motorsInit(uint16_t esc_rate_hz);  // writes 1000 us on all four outputs immediately
+bool motorsInit(uint16_t esc_rate_hz);  // writes 1000 us on all four outputs immediately; false if LEDC attach failed
 void motorsSetRate(uint16_t esc_rate_hz);
 void motorsWrite(const uint16_t us[4]);
 

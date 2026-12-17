@@ -61,8 +61,14 @@ struct RingSink : qn::TextSink {
   uint32_t n = 0;
   void write(const char* s) override {
     while (*s) {
-      if (n < sizeof buf - 1) buf[n++] = *s;
-      if (*s++ == '\n') { ringPut(buf, n); n = 0; }
+      char c = *s++;
+      if (c == '\n') {
+        buf[n++] = '\n';  // n <= sizeof buf - 1 here, so a truncated line still ends with a newline
+        ringPut(buf, n);
+        n = 0;
+      } else if (n < sizeof buf - 1) {
+        buf[n++] = c;
+      }
     }
   }
 };
@@ -117,7 +123,7 @@ static void core0Task(void*) {
 void setup() {
   // Settings first (NVS read, no delay) so the ESCs get a valid 1000 us signal at the right rate immediately.
   bool loaded = storageLoadSettings(&boot_settings);
-  motorsInit((uint16_t)boot_settings.esc_rate_hz);
+  bool motors_ok = motorsInit((uint16_t)boot_settings.esc_rate_hz);
   pinMode(PIN_LED, OUTPUT);
 
   Serial.setTxBufferSize(8192);
@@ -129,6 +135,7 @@ void setup() {
   else
     Serial.println("MODE TERBANG BEBAS (rig_mode 0) - lepas baling-baling saat uji di meja!");
   Serial.println("Serial Monitor: 115200 baud, line ending \"Newline\". Ketik help.");
+  if (!motors_ok) Serial.println("ERR output motor (LEDC) gagal dipasang - ESC tidak mendapat sinyal!");
   Serial.println(loaded ? "Setting dimuat dari flash." : "Setting default dipakai (belum ada yang tersimpan).");
   if (storageImportOldAccCal(&boot_settings))
     Serial.printf("Kalibrasi accelerometer lama (v36) diimpor: %.4f %.4f %.4f g. Ketik save untuk menyimpan.\n",

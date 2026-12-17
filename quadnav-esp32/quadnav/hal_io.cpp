@@ -50,7 +50,14 @@ void rcSnapshot(qn::RcInput* rc) {
   uint32_t good = ppm_good_time;
   bool seen = ppm_seen;
   portEXIT_CRITICAL(&ppm_mux);
-  rc->frame_age_ms = seen ? (micros() - good) / 1000u : 0xFFFFFFFFu;
+  uint32_t age = seen ? (micros() - good) / 1000u : 0xFFFFFFFFu;
+  if (age > 10000u) {  // micros() wraps after ~71.6 min: forget a stale frame so it can never look fresh again
+    portENTER_CRITICAL(&ppm_mux);
+    if (ppm_good_time == good) ppm_seen = false;
+    portEXIT_CRITICAL(&ppm_mux);
+    age = 0xFFFFFFFFu;
+  }
+  rc->frame_age_ms = age;
 }
 
 uint32_t ppmFramesDropped() { return ppm_dropped; }
@@ -58,22 +65,26 @@ uint32_t ppmFramesDropped() { return ppm_dropped; }
 // ---------------- Motors (LEDC, 14-bit) ----------------
 static const uint8_t MOTOR_BITS = 14;
 static uint32_t motor_rate = 400;
+static uint16_t motor_last[4] = {1000, 1000, 1000, 1000};
 
-void motorsInit(uint16_t esc_rate_hz) {
+bool motorsInit(uint16_t esc_rate_hz) {
   motor_rate = esc_rate_hz;
-  static const uint16_t low[4] = {1000, 1000, 1000, 1000};
-  for (int i = 0; i < 4; i++) ledcAttach(PIN_MOTOR[i], motor_rate, MOTOR_BITS);
-  motorsWrite(low);
+  bool ok = true;
+  for (int i = 0; i < 4; i++) ok &= ledcAttach(PIN_MOTOR[i], motor_rate, MOTOR_BITS);
+  motorsWrite(motor_last);
+  return ok;
 }
 
 void motorsSetRate(uint16_t esc_rate_hz) {
   if (esc_rate_hz == motor_rate) return;
   motor_rate = esc_rate_hz;
   for (int i = 0; i < 4; i++) ledcChangeFrequency(PIN_MOTOR[i], motor_rate, MOTOR_BITS);
+  motorsWrite(motor_last);  // duty depends on the rate: rewrite so the pulse width stays the same
 }
 
 void motorsWrite(const uint16_t us[4]) {
   for (int i = 0; i < 4; i++) {
+    motor_last[i] = us[i];
     uint32_t u = us[i] > 2000 ? 2000 : us[i];
     ledcWrite(PIN_MOTOR[i], (uint32_t)((uint64_t)u * motor_rate * (1u << MOTOR_BITS) / 1000000u));
   }

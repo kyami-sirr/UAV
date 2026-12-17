@@ -21,7 +21,7 @@ static bool wr(uint8_t dev, uint8_t reg, uint8_t val) {
 static bool rd(uint8_t dev, uint8_t reg, uint8_t* buf, uint8_t n) {
   Wire.beginTransmission(dev);
   Wire.write(reg);
-  if (Wire.endTransmission() != 0) return false;  // STOP then read, as v36 did
+  if (Wire.endTransmission(false) != 0) return false;  // repeated start: shorter bus time than STOP + START
   if (Wire.requestFrom(dev, n) != n) return false;
   for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
   return true;
