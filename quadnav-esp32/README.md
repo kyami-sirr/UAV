@@ -82,7 +82,7 @@ Ketik `help` untuk daftar di perangkat. Perintah (contoh nilai):
 | `status nav` | status navigasi, jarak WP |
 | `tele 10` | telemetri CSV 10 Hz (1-50) |
 | `tele off` | matikan telemetri |
-| `arm` | arm (perlu CH6 ON, RC valid, CH3 < 1050) |
+| `arm` | arm. Syarat: CH6 ON, RC valid, CH3 < 1050, kalibrasi gyro boot selesai, tidak sedang motor test/kalibrasi, IMU sehat, roll dan pitch < 25 derajat, baterai di atas `bat_crit_v` (diabaikan jika < 3 V, mis. lewat USB) |
 | `disarm` | disarm |
 | `kill` | motor mati seketika |
 | `takeoff 5` | naik ke 5 m lalu POSHOLD |
@@ -113,8 +113,8 @@ Ketik `help` untuk daftar di perangkat. Perintah (contoh nilai):
 | `save` | simpan setting ke flash |
 | `defaults` | kembalikan setting ke default (lalu `save`) |
 | `calib acc` | kalibrasi accelerometer/level (drone datar) |
-| `calib mag` | mulai kalibrasi kompas |
-| `calib mag stop` | akhiri kalibrasi kompas |
+| `calib mag` | mulai kalibrasi kompas. Putar drone pelan-pelan ke semua orientasi (sekitar 30-60 detik) |
+| `calib mag stop` | akhiri dan hitung. Ditolak jika rentang salah satu sumbu terlalu kecil: ulangi dengan gerakan lebih lengkap |
 | `motor test 1 1150 2` | uji motor 1 pada 1150 us selama 2 detik |
 | `motor test all 1150 2` | uji semua motor |
 
@@ -142,7 +142,7 @@ Jangan loncat tahap.
 1. `status imu`. Miringkan drone: sisi kanan turun harus roll positif, hidung naik harus pitch positif, putar searah jarum jam harus heading naik.
 2. `motor test 1 1150 2` sampai `motor test 4 1150 2`. Cocokkan urutan dan arah putar dengan tabel wiring (M1 CCW, M2 CW, M3 CCW, M4 CW).
 3. Matikan remote: `status` harus `rc HILANG` (bagian 4).
-4. Cek bangku: `status` menunjukkan hitungan error I2C, harus tetap 0 (pembacaan sekarang memakai repeated start, v36 tidak). `status loop`: jika overrun banyak, `set looptime_us 2000` lalu `save`. Kalibrasi `bat_scale` dengan multimeter: `bat_scale` = tegangan multimeter / tegangan `status`, lalu `save`.
+4. Cek bangku: `status` menunjukkan hitungan error I2C, harus tetap 0 (pembacaan sekarang memakai repeated start, v36 tidak). `status loop`: jika overrun banyak, `set looptime_us 2000` lalu `save`. Kalibrasi `bat_scale` dengan multimeter: `bat_scale` baru = `bat_scale` sekarang x (tegangan multimeter / tegangan `status`), karena tegangan di `status` sudah memakai skala yang berlaku. Contoh: `bat_scale` 1, multimeter 12.40 V, `status` 12.00 V, maka `set bat_scale 1.0333`, lalu `save`.
 
 ### (b) Rig, mode Angle
 
@@ -213,5 +213,5 @@ Nilai default (output `dump`; ketik `dump` untuk daftar lengkap termasuk kalibra
 | `rth_alt` | 10 | m |
 | `gps_min_sats` / `max_eph` | 6 / 3 | |
 | `rx_failsafe_us` / `rc_timeout_ms` | 950 / 500 | |
-| `bat_scale` | 1 | kalibrasi dengan multimeter |
+| `bat_scale` | 1 | baru = sekarang x (multimeter / status), lihat 6(a) |
 | `bat_warn_v` / `bat_crit_v` | 10.5 / 9.9 | V |
