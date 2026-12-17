@@ -572,3 +572,25 @@ TEST(no_receiver_refused_outside_rig) {
   CHECK(!r.core.cmdArm(why, sizeof why));
   CHECK(std::strstr(why, "RC") != nullptr);
 }
+
+// A 10 deg pitch on the rig; returns ((front M1+M4) - (rear M2+M3)) * sign(measured pitch):
+// a correct correction pushes the raised end down, so this is negative without the flip.
+static float frontMinusRear(int flip) {
+  CoreRig r;
+  r.s.mix_pitch_flip = (uint8_t)flip;
+  r.core.init(r.s);
+  takeoff3(r);
+  r.in.acc_raw[1] = (int16_t)(-4096 * std::sin(0.1745f));
+  r.in.acc_raw[2] = (int16_t)(4096 * std::cos(0.1745f));
+  r.run(3000);
+  const auto& m = r.out.motor_cmd_us;
+  const float pitch = r.core.telem().pitch;
+  CHECK(std::fabs(pitch) > 2);  // gyro says still, so the AHRS leans in slowly
+  return ((float)m[0] + m[3] - m[1] - m[2]) * (pitch > 0 ? 1.f : -1.f);
+}
+
+TEST(mix_pitch_flip_reverses_pitch_correction) {
+  const float normal = frontMinusRear(0), flipped = frontMinusRear(1);
+  CHECK(normal < -20);  // nose up -> rear motors up to push the nose down
+  CHECK(flipped > 20);  // M2/M3 are the real front: the correction moves to the other pair
+}

@@ -233,6 +233,7 @@ Nilai default (output `dump`; ketik `dump` untuk daftar lengkap termasuk kalibra
 | `gps_min_sats` / `max_eph` | 6 / 3 | |
 | `rx_failsafe_us` / `rc_timeout_ms` | 950 / 500 | |
 | `rx_enable` | 1 | 0 = tanpa remote, hanya di rig (lihat 3b) |
+| `mix_pitch_flip` | 0 | 1 jika mengangkat sisi M1/M4 membuat `pitch` negatif (sumbu depan IMU menghadap M2/M3). Cek dengan tangan, motor mati, sebelum arm pertama |
 | `bat_scale` | 1 | baru = sekarang x (multimeter / status), lihat 6(a) |
 | `bat_warn_v` / `bat_crit_v` | 10.5 / 9.9 | V; semua pengaman baterai mati jika tegangan terbaca < 3 V |
 | `rig_home_lat_e7` / `rig_home_lon_e7` | 0 / 0 | home rig tanpa fix GPS, lihat 6(c) |

@@ -520,7 +520,8 @@ void FlightCore::control(float dt, CoreOutputs* out) {
     const float r = pid_[0].update(rr, gyro_dps_.x, dt, mix_sat_, flying_);
     const float p = pid_[1].update(pr, gyro_dps_.y, dt, mix_sat_, flying_);
     const float y = pid_[2].update(sp_yaw_rate_, gyro_dps_.z, dt, mix_sat_, flying_);
-    MixOut mo = mixQuadX(thr_, r, p, y, s_.motor_idle_us, motorCap(s_));
+    // mix_pitch_flip: the IMU forward axis points at M2/M3 on this frame (found on the rig)
+    MixOut mo = mixQuadX(thr_, r, s_.mix_pitch_flip ? -p : p, y, s_.motor_idle_us, motorCap(s_));
     mix_sat_ = mo.saturated;
     for (int i = 0; i < 4; i++) cmd[i] = mo.motor_us[i];
   }
