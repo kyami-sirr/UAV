@@ -40,7 +40,7 @@ Pemilik memilih pendekatan 1 (tulis ulang dengan arsitektur INAV) dan meminta pe
    - WP terakhir tanpa LAND/RTH berarti diam tanpa batas, sama seperti INAV.
    
    Misi bisa disimpan ke memori (NVS).
-5. **Shell perintah teks** yang sama lewat USB drone (uji meja) dan lewat ESP32 master (ESP-NOW, untuk terbang). Shell ini dipakai untuk arm, takeoff, misi, setting, kalibrasi, uji motor, status, dan telemetri.
+5. **Shell perintah teks lewat kabel USB** langsung ke drone (Serial Monitor Arduino IDE, line ending "Newline"). Kabel tetap tersambung selama drone di rig. Shell ini dipakai untuk arm, takeoff, misi, setting, kalibrasi, uji motor, status, dan telemetri.
 6. **Lapisan keselamatan:**
    - remote FS-i6 tetap jadi kill switch dan pengambil alih;
    - failsafe RC dan baterai;
@@ -52,6 +52,7 @@ Pemilik memilih pendekatan 1 (tulis ulang dengan arsitektur INAV) dan meminta pe
 
 ## Bukan tujuan
 
+- ESP-NOW, sketch master/bridge, dan link nirkabel apa pun (ditunda).
 - Kompatibel dengan INAV Configurator atau MSP. Itu proyek UI peta berikutnya, bukan sekarang.
 - FFT dynamic notch, RPM filter, dan DShot. ESC yang dipakai adalah PWM 30 A.
 - Pesawat sayap tetap, OSD, dan blackbox ke kartu SD. Log hanya lewat Serial.
@@ -95,8 +96,7 @@ Semua diambil dari README dan `quadfs_v36.ino`.
 - Kalibrasi kompas v36 jadi nilai awal: bias −136,79 / 442,25 / 55,97; skala 1,0016 / 0,9838 / 1,0150; koreksi 2× sin2 0,63° dan cos2 −3,25°.
 - Kalibrasi acc diambil dari NVS ("drone_data") bila ada.
 
-**ESP-NOW:**
-- MAC master `10:51:DB:7E:82:78`, MAC drone `B0:CB:D8:D7:03:CC`, kanal Wi-Fi 1.
+**Link laptop:** kabel USB (CH340) ke Serial0, 115200 baud. Wi-Fi dan ESP-NOW tidak dipakai. CH340 tidak bisa mendeteksi kabel dicabut atau Serial Monitor ditutup, jadi keselamatan tidak bergantung pada link laptop.
 - Paket maksimal 250 byte.
 
 **Bus I²C dan anggaran waktu:**
@@ -126,7 +126,6 @@ revers-CleanFlight/quadnav-esp32/
 │   ├── hal_*.cpp/.h          lapisan hardware: imu_mpu9250, mag_ak8963, baro_bmp280, gps_ubx, rc_ppm, motor_ledc, link_espnow, nvs
 │   └── fc_*.cpp/.h           inti tanpa Arduino: math (quat, vektor), filter, imu_ahrs, pid, rate_ctrl, mixer,
 │                             pos_estimator, pos_ctrl, alt_ctrl, nav_mission, flight_mode, failsafe, settings, cli
-├── quadnav_bridge/           sketch ESP32 master: USB Serial ↔ ESP-NOW (teks), BOOT = kill
 └── test/                     uji PC (g++): unit test tiap modul inti + simulator 6-DOF F450 + skenario misi
 ```
 
@@ -149,7 +148,6 @@ Arduino IDE hanya mengompilasi berkas di folder sketch, jadi inti tinggal di `qu
 - Estimator posisi berjalan tiap iterasi untuk prediksi, dengan koreksi saat data baru tiba. Controller posisi, ketinggian, dan nav berjalan **50 Hz**, sama dengan laju publish INAV.
 - Core 0 menangani:
   - parsing GPS UBX;
-  - ESP-NOW;
   - shell perintah;
   - telemetri.
   
@@ -258,7 +256,7 @@ Formatnya satu baris per perintah, dengan balasan diawali `OK`/`ERR`. Contoh:
 ```
 help                         daftar perintah
 status [loop|gps|imu|nav]    ringkasan keadaan
-tele <hz>|off                aliran telemetri CSV (maks 20 Hz lewat ESP-NOW, 50 Hz lewat USB)
+tele <hz>|off                aliran telemetri CSV (maks 50 Hz, tidak memblokir loop)
 arm | disarm | kill          kill = motor mati segera dari mode apa pun
 takeoff <m>                  naik ke ketinggian lalu POSHOLD
 mode angle|althold|poshold   (hanya bila CH6 izin ON)
@@ -277,7 +275,7 @@ motor test <1-4|all> <us> <detik>   (hanya disarm, maks 1300 us, maks 5 s; perin
 - **Saklar RC (FS-i6 6 kanal, diputuskan pemilik):**
   - CH5 (3 posisi): ANGLE / ALTHOLD / POSHOLD.
   - CH6: **izin laptop**. ON berarti laptop boleh arm, takeoff, mengganti mode, dan menjalankan misi. OFF berarti kendali langsung kembali ke pilot: misi berhenti dan aturan pengambilalihan berlaku. **CH6 OFF tidak mematikan motor.**
-  - Motor dimatikan lewat `kill` dari laptop, tombol BOOT master, gestur stik disarm (throttle bawah + yaw kiri), atau disarm otomatis.
+  - Motor dimatikan lewat `kill` dari laptop, gestur stik disarm (throttle bawah + yaw kiri), atau disarm otomatis.
 - **Syarat arm:**
   - RC sah dan stik throttle di bawah;
   - kalibrasi selesai dan sikap < 25°;
@@ -285,7 +283,7 @@ motor test <1-4|all> <us> <detik>   (hanya disarm, maks 1300 us, maks 5 s; perin
   - baterai > ambang.
   
   Arm bisa lewat gestur stik (seperti v36) atau perintah `arm`, yang hanya diterima bila CH6 izin ON. Throttle dari laptop baru berlaku setelah `takeoff`.
-- **Disarm:** gestur stik, `disarm`, `kill`, tombol BOOT master, sudut > 60° (bukan rig) atau `max_tilt_disarm`, dan mendarat terdeteksi.
+- **Disarm:** gestur stik, `disarm`, `kill`, sudut > 60° (bukan rig) atau `max_tilt_disarm`, dan mendarat terdeteksi.
 - **Deteksi RC hilang**, dari mana pun yang lebih dulu terjadi:
   - (a) > 0,5 s tanpa bingkai PPM utuh;
   - (b) **nilai failsafe penerima**. FS-iA6B yang diberi nilai failsafe terus mengirim bingkai sah, jadi firmware menganggap RC hilang bila CH3 < `rx_failsafe_us` (default 950 µs, mirip `rx_min_usec` INAV).
@@ -295,20 +293,37 @@ motor test <1-4|all> <us> <detik>   (hanya disarm, maks 1300 us, maks 5 s; perin
   - bila GPS dan home sah: RTH lalu mendarat;
   - bila tidak: mendarat di tempat dengan laju turun terkontrol;
   - bila belum terbang: disarm.
-- **Kehilangan link laptop** (> 2 s tanpa heartbeat, hanya saat AUTO): misi tetap jalan, karena keselamatan dipegang RC. Opsinya diatur `link_loss_action`: lanjut, hold, atau RTH.
+- **Link laptop** tidak punya heartbeat (Serial Monitor diketik manual). Misi tetap jalan tanpa perintah baru; keselamatan dipegang RC, `kill`, dan pengaman rig.
 - **Baterai** di bawah `bat_warn` memicu peringatan; di bawah `bat_crit` memicu RTH atau mendarat.
 - `motor test` ditolak saat armed dan dibatasi 1300 µs.
 
-### Bridge (`quadnav_bridge`)
+### Mode rig (`rig_mode 1`, keadaan pemilik sekarang)
 
-- Teruskan setiap baris USB Serial ke drone lewat ESP-NOW, dipecah ≤ 240 byte. Setiap paket dari drone dicetak ke USB.
-- Heartbeat tiap 500 ms.
-- Tombol BOOT mengirim `kill` berulang 3 detik.
-- Bila telemetri drone hilang > 1 s, tampilkan peringatan.
+Drone dibaut di rig ball-joint dan tidak bisa berpindah tempat. Tanpa mode ini GPS asli tidak pernah berubah, sehingga misi diam di WP pertama. Mode rig meniru R3 tetapi seluruhnya di ESP32, tanpa MATLAB:
+
+- **Sikap nyata.** IMU, kompas, dan motor asli menutup loop sikap persis seperti terbang.
+- **Translasi virtual di ESP32.** Model titik-massa F450 menghitung percepatan dari:
+  - thrust per motor (kurva terukur T(u) dan skala per motor, memakai PWM *perintah*);
+  - sikap nyata (matriks rotasi AHRS);
+  - gravitasi;
+  - hambatan linear sederhana;
+  - angin opsional `rig_wind`;
+  - tanah di z = 0, sehingga drone virtual tidak bisa di bawah tanah. Saat di tanah, gaya dorong di bawah berat membuatnya diam.
+  
+  Model diintegrasikan 1 kHz. Dari situ dibuat GPS virtual (5 Hz, NAV-PVT setara: posisi, kecepatan NED, hAcc, dengan noise dan latensi kecil) dan baro virtual. Keduanya masuk ke estimator lewat jalur data yang sama dengan sensor asli, jadi estimator, nav, dan misi diuji apa adanya.
+- **Akselerometer tetap asli.** Di rig, acc tidak merasakan translasi virtual. Ada setting `rig_acc_inject` (default 1): percepatan virtual ditambahkan ke acc kerangka bumi yang masuk estimator posisi. Dengan begitu estimator melihat gerak yang konsisten dengan GPS virtual. Bila 0, estimator hanya memakai GPS dan baro virtual. AHRS tetap memakai acc asli.
+- **Home virtual.** Saat arm, posisi virtual di-reset ke 0. Koordinat lat/lon dihitung dari home = fix GPS asli terakhir bila ada, atau `rig_home_lat/lon`. Dengan begitu `wp add` memakai koordinat dunia nyata di sekitar rig.
+- **Pengaman rig** (nilai R3 yang terbukti):
+  - PWM fisik dibatasi `rig_pwm_max` 1600 µs; model virtual dan telemetri memakai PWM perintah;
+  - |roll| atau |pitch| > `rig_tilt_max` 35° selama > 0,1 s membuat drone disarm;
+  - takeoff virtual dari ketinggian 0.
+- **Baro dan GPS asli** tetap dibaca dan dilaporkan di `status` untuk diagnosis, tetapi tidak dipakai estimator.
+- Saat boot, banner dan `status` menyebut **RIG MODE** dengan jelas. `rig_mode 0` hanya bisa disimpan saat disarm, dan untuk terbang bebas memakai sensor asli.
 
 ### Pengujian
 
 **Di PC (`test/`, g++):**
+- Model rig virtual diuji: di tanah dengan thrust < berat tetap diam; hover; miring 10° menghasilkan percepatan ≈ g·tan10°.
 - Unit test tiap modul inti: filter (respons frekuensi), quaternion dan Mahony (konvergen, tahan akselerasi), PID (anti-windup, D dari pengukuran), mixer (kasus jenuh dari bab 05), estimator (bias, glitch), FSM misi (semua aksi, WP terakhir diam), dan parser perintah.
 - **Simulator 6-DOF F450**: kurva thrust terukur, delay motor τ ≈ 50 ms, noise dan bias sensor, GPS 5 Hz dengan latensi, angin opsional.
 - Skenario simulasi: hover, takeoff → hold → land, misi kotak 20 m, misi dengan HOLD 10 s, RTH saat RC hilang, dan angin 2 m/s.
@@ -319,24 +334,26 @@ motor test <1-4|all> <us> <detik>   (hanya disarm, maks 1300 us, maks 5 s; perin
 - sudut maksimum ≤ `nav_max_bank` + 5°;
 - tidak ada saturasi berkepanjangan.
 
-**Kompilasi:** `arduino-cli compile --fqbn esp32:esp32:esp32` untuk kedua sketch harus bersih. Ukuran dan RAM dicatat.
+**Kompilasi:** `arduino-cli compile --fqbn esp32:esp32:esp32` untuk sketch drone harus bersih. Ukuran dan RAM dicatat.
 
 **Uji hardware** (dikerjakan pemilik, prosedur di README):
 1. Meja tanpa baling-baling: sensor, arah sumbu, motor test urutan dan arah putar, serta failsafe.
-2. Rig ball-joint seperti R2: stabilisasi sikap.
-3. Terbang tertambat atau rendah di mode ANGLE dan ALTHOLD.
-4. POSHOLD.
-5. Misi pendek.
+2. Rig ball-joint: stabilisasi sikap (`rig_mode 1`, ANGLE).
+3. Rig + misi virtual: takeoff virtual, POSHOLD, misi kotak, HOLD, RTH, kill, dan failsafe RC.
+4. (Nanti, `rig_mode 0`) Terbang tertambat atau rendah di mode ANGLE dan ALTHOLD.
+5. POSHOLD, lalu misi pendek.
 
 ## Yang diputuskan pemilik
 
 - Pendekatan 1: tulis ulang dengan arsitektur INAV, di folder baru.
 - Remote 6 kanal: CH5 untuk mode 3 posisi, CH6 untuk izin laptop. CH6 OFF mengembalikan kendali ke pilot, bukan mematikan motor.
-- Perintah diketik di Serial Monitor Arduino IDE dari laptop.
+- Perintah diketik di Serial Monitor Arduino IDE dari laptop, **lewat kabel USB langsung ke drone**, yang tetap tersambung selama drone di rig.
+- Drone sekarang di rig, jadi waypoint diuji di rig dengan mode rig virtual (disetujui pemilik).
 
 ## Diputuskan perancang (bisa dikoreksi pemilik)
 
-- Jalur perintah lewat ESP32 master (ESP-NOW) untuk terbang, dan USB langsung untuk uji meja. Remote FS-i6 tetap wajib sebagai kill switch dan pengambil alih.
+- Remote FS-i6 tetap wajib sebagai pengambil alih dan sumber failsafe.
+- Kompatibilitas ESP-NOW/master untuk terbang bebas tanpa kabel ditunda (bukan tujuan sekarang).
 - RC dianggap hilang lewat timeout bingkai ATAU CH3 < 950 µs (failsafe penerima).
 - Aturan pengambilalihan: ketinggian ditahan sampai stik throttle melewati tengah.
 - GPS diganti ke UBX NAV-PVT, ESC ke 400 Hz, DLPF ke 184 Hz, loop 1 kHz.
