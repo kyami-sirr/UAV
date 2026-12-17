@@ -142,7 +142,7 @@ void setup() {
                   boot_settings.acc_off_x, boot_settings.acc_off_y, boot_settings.acc_off_z);
 
   i2cBegin();
-  if (!mpuInit()) Serial.printf("ERR MPU9250 tidak terdeteksi / gagal (WHO_AM_I 0x%02X)\n", mpuWhoAmI());
+  if (!mpuInit()) Serial.printf("ERR MPU9250 tidak terdeteksi / gagal (WHO_AM_I 0x%02X): IMU tidak dipakai, arm ditolak\n", mpuWhoAmI());
   if (!akInit()) Serial.println("ERR kompas AK8963 gagal diinisialisasi");
   if (!bmpInit()) Serial.println("ERR barometer BMP280 gagal diinisialisasi");
   ppmBegin();
