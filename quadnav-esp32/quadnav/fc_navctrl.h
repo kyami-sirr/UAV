@@ -20,6 +20,7 @@ class AltController {
   NavPid pid_;
   float target_alt_ = 0, target_vz_ = 0;
   bool rate_mode_ = false;
+  int sat_ = 0;
 };
 
 class PosController {

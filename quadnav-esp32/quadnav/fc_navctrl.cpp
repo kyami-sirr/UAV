@@ -12,16 +12,19 @@ void AltController::init(const Settings& s) {
 void AltController::reset(float alt_up, float vz_up, float cur_thr) {
   target_alt_ = alt_up; target_vz_ = 0; rate_mode_ = false;
   pid_.reset(vz_up);
+  sat_ = 0;
   // Back-compute I so the first output equals cur_thr (tilt assumed level, target vz 0).
   pid_.i_term = constrainf(cur_thr - s_.hover_thr_us + s_.vz_p * vz_up, -pid_.i_limit, pid_.i_limit);
 }
 
 float AltController::update(float dt, float alt, float vz, float tilt_cos) {
   if (!rate_mode_) target_vz_ = constrainf(s_.alt_p * (target_alt_ - alt), -s_.max_descent, s_.max_climb);
-  float u = pid_.update(target_vz_, vz, dt, false);
+  float err = target_vz_ - vz;
+  // Conditional integration: freeze I while last output was clamped in the direction the error pushes.
+  float u = pid_.update(target_vz_, vz, dt, (sat_ > 0 && err > 0) || (sat_ < 0 && err < 0));
   float thr = (s_.hover_thr_us + u) / fmaxf(tilt_cos, 0.7f);
   float out = constrainf(thr, s_.motor_idle_us, s_.throttle_max_us);
-  if (out != thr) pid_.i_term -= s_.vz_i * (target_vz_ - vz) * fminf(fmaxf(dt, 0.0002f), 0.02f);  // undo this step's I when saturated
+  sat_ = thr > out ? 1 : (thr < out ? -1 : 0);
   return out;
 }
 
@@ -33,7 +36,11 @@ void PosController::init(const Settings& s) {
   tn_ = te_ = ffn_ = ffe_ = 0;
 }
 
-void PosController::reset() { pn_.reset(0.f); pe_.reset(0.f); ffn_ = ffe_ = 0; }
+void PosController::reset() {
+  pn_.reset(0.f); pe_.reset(0.f);
+  pn_.primed = pe_.primed = false;  // first update seeds prev_meas: no D kick when moving
+  ffn_ = ffe_ = 0;
+}
 
 void PosController::update(float dt, Vec3 pos, Vec3 vel, float hdg, float* roll_deg, float* pitch_deg) {
   float vn = s_.pos_p * (tn_ - pos.x) + ffn_, ve = s_.pos_p * (te_ - pos.y) + ffe_;
