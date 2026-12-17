@@ -19,7 +19,7 @@ struct Wp {
 class Mission {
  public:
   static const int MAX = 30;
-  bool add(const Wp& w);  // false when full or invalid
+  bool add(const Wp& w);  // false when full or invalid (Waypoint/Hold alt outside 1..120 m)
   bool remove(int idx);
   void clear() { n_ = 0; }
   int count() const { return n_; }

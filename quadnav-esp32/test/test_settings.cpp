@@ -54,6 +54,15 @@ TEST(armed_locked) {
   CHECK(settingIsArmedLocked("mag_bias_x"));
   CHECK(settingIsArmedLocked("acc_off_z"));
   CHECK(!settingIsArmedLocked("angle_p"));
+  for (const char* n : {"rig_pwm_max", "rig_pwm_offset", "rig_tilt_max", "max_tilt_disarm"}) CHECK(settingIsArmedLocked(n));
+}
+
+TEST(applies_at_arm_list) {
+  for (const char* n : {"gyro_lpf_hz", "dterm_lpf_hz", "vz_p", "vel_i", "pos_p", "w_z_baro_p", "hover_thr_us"})
+    CHECK(settingAppliesAtArm(n));
+  for (const char* n : {"rate_rp_p", "rate_rp_i", "rate_rp_d", "rate_y_p", "angle_p", "wp_radius", "nav_speed"})
+    CHECK(!settingAppliesAtArm(n));
+  for (int i = 0; i < settingsCount(); i++) CHECK(!(settingAppliesAtArm(settingName(i)) && settingIsArmedLocked(settingName(i))));
 }
 
 TEST(serialize_roundtrip) {

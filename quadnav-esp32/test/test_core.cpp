@@ -205,18 +205,33 @@ static void takeoffN(CoreRig& r, float m) {
 TEST(no_home_without_fix_outside_rig) {
   CoreRig r(0);
   takeoffN(r, 3);
+  r.baroAlt(1.f);  // above the 0.5 m airborne latch
+  r.run(500);
   CHECK(r.core.isArmed());
   CHECK(!r.t().home_set);  // no fix at arm: rig_home is not used outside rig mode
   char why[64] = "";
   CHECK(!r.core.cmdRth(why, sizeof why));
   CHECK(!r.core.cmdMissionStart(why, sizeof why));
   r.gpsFix(true);
+  r.in.mag_new = true;
+  r.run(100);
+  CHECK(r.t().gps_fix == 3);
+  CHECK(!r.t().home_set);  // a fix arriving mid-air never becomes home
+  CHECK(!r.eventSeen("HOME DISET"));
+  CHECK(!r.core.cmdRth(why, sizeof why));
+}
+
+TEST(home_set_on_ground_when_fix_arrives_after_arm) {
+  CoreRig r(0);
+  r.calibrate();
+  CHECK(r.arm());
+  r.run(100);
+  CHECK(!r.t().home_set);
+  r.gpsFix(true);
   r.run(100);
   CHECK(r.t().home_set);
   CHECK(r.eventSeen("HOME DISET"));
-  CHECK(r.t().xy_valid);
   CHECK_NEAR(r.t().pos.x, 0, 0.5);
-  CHECK(r.core.cmdRth(why, sizeof why));
 }
 
 TEST(stale_fix_is_not_used_for_home) {
@@ -418,4 +433,114 @@ TEST(hold_above_target_low_down_is_not_landing) {
   for (int i = 0; i < 3000; i++) { r.run(1); always &= r.t().flying; }
   CHECK(always);
   CHECK(r.core.isArmed());
+}
+
+TEST(imu_loss_while_armed_disarms) {
+  CoreRig r;
+  takeoff3(r);
+  r.in.imu_ok = false;  // I2C read errors
+  r.run(40);
+  CHECK(r.core.isArmed());  // shorter than 50 ms
+  r.in.imu_ok = true;
+  r.run(10);
+  r.in.imu_ok = false;
+  r.run(60);
+  CHECK(!r.core.isArmed());
+  CHECK(r.t().last_disarm == DisarmReason::ImuFail);
+  CHECK(r.eventSeen("IMU HILANG"));
+  // a reset chip: reads succeed but every register is zero
+  CoreRig z;
+  z.calibrate();
+  CHECK(z.arm());
+  z.run(20);
+  for (int i = 0; i < 3; i++) z.in.acc_raw[i] = z.in.gyr_raw[i] = 0;
+  z.run(60);
+  CHECK(!z.core.isArmed());
+  CHECK(z.t().last_disarm == DisarmReason::ImuFail);
+  CHECK(!z.arm());  // and arming is refused while it lasts
+}
+
+TEST(rate_gains_change_live_while_armed) {
+  CoreRig a, b;  // identical, stepped in lockstep
+  takeoff3(a);
+  takeoff3(b);
+  a.core.settings().rate_rp_p = 0;  // what 'set rate_rp_p 0' does mid-flight
+  a.core.settings().rate_rp_d = 0;
+  for (CoreRig* r : {&a, &b}) {
+    r->in.gyr_raw[1] = (int16_t)std::lround(-50 * 65.5);  // +50 dps roll rate
+    r->run(3);
+  }
+  auto roll = [](const CoreRig& r) {  // mixer: m1 + m2 - m3 - m4 = 4 * roll term
+    const uint16_t* m = r.out.motor_cmd_us;
+    return (m[0] + m[1] - m[2] - m[3]) / 4.f;
+  };
+  CHECK(std::fabs(roll(b)) > 50);
+  CHECK(std::fabs(roll(a)) < 2);  // P and D now zero (harness I is zero), no re-arm needed
+  CHECK(a.core.isArmed());
+}
+
+// Free flight with GPS and compass, 3 m up in PosHold.
+static void freePosHold(CoreRig& r) {
+  r.gpsFix(true);
+  r.in.mag_new = true;
+  r.calibrate();
+  CHECK(r.arm());
+  char why[64] = "";
+  CHECK(r.core.cmdTakeoff(3, why, sizeof why));
+  r.baroAlt(3.f);
+  r.run(2000);
+  CHECK(r.core.cmdMode(FlightMode::PosHold, why, sizeof why));
+  r.run(100);
+  CHECK(r.t().mode == FlightMode::PosHold);
+}
+
+TEST(free_flight_needs_compass_for_position) {
+  CoreRig r(0);
+  freePosHold(r);
+  char why[64] = "";
+  r.in.mag_new = false;  // compass dies
+  r.run(1100);
+  CHECK(r.t().mode == FlightMode::AltHold);
+  CHECK(r.eventSeen("KOMPAS HILANG"));
+  CHECK(!r.core.cmdRth(why, sizeof why));
+  CHECK(std::strstr(why, "kompas") != nullptr);
+  CHECK(!r.core.cmdMissionStart(why, sizeof why));
+  CHECK(!r.core.cmdMode(FlightMode::PosHold, why, sizeof why));
+  CHECK(!r.core.cmdTakeoff(2, why, sizeof why));
+  r.in.mag_new = true;
+  r.run(100);
+  CHECK(r.t().mode == FlightMode::PosHold);
+  CHECK(r.core.cmdRth(why, sizeof why));
+  r.run(100);
+  CHECK(r.t().nav_state == NavState::Rth);
+  r.in.mag_new = false;  // in-flight loss during RTH: land without position hold
+  r.run(1100);
+  CHECK(r.t().nav_state == NavState::Landing);
+  CHECK(r.core.isArmed());
+}
+
+TEST(free_flight_baro_loss_descends) {
+  CoreRig r(0);
+  freePosHold(r);
+  r.in.baro_new = false;  // baro dies
+  r.run(1600);            // estimator z times out after 1.5 s
+  CHECK(!r.t().z_valid);
+  CHECK(r.eventSeen("BARO HILANG"));
+  Settings d;
+  settingsDefaults(&d);
+  CHECK_NEAR(r.t().throttle, d.hover_thr_us - 0.1f * (d.hover_thr_us - d.motor_idle_us), 0.5);
+  char why[64] = "";
+  CHECK(!r.core.cmdMode(FlightMode::AltHold, why, sizeof why));
+  CHECK(r.core.isArmed());
+}
+
+TEST(rig_mode_ignores_compass_and_baro_gates) {
+  CoreRig r;  // rig: no compass samples at all in this harness
+  takeoff3(r);
+  char why[64] = "";
+  CHECK(r.core.cmdMode(FlightMode::PosHold, why, sizeof why));
+  r.in.baro_new = false;
+  r.run(2000);
+  CHECK(r.t().mode == FlightMode::PosHold);
+  CHECK(!r.eventSeen("BARO HILANG") && !r.eventSeen("KOMPAS HILANG"));
 }

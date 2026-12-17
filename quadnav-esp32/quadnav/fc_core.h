@@ -43,7 +43,7 @@ struct CoreOutputs {
 
 enum class FlightMode : uint8_t { Angle, AltHold, PosHold, Auto /*mission, rth, land, laptop takeoff*/ };
 // CalibFail is kept from the plan's interface but never raised: a failed gyro calibration restarts while disarmed.
-enum class DisarmReason : uint8_t { None, Stick, Command, Kill, Tilt, RigTilt, Landed, RcLostGround, CalibFail };
+enum class DisarmReason : uint8_t { None, Stick, Command, Kill, Tilt, RigTilt, Landed, RcLostGround, CalibFail, ImuFail };
 enum class CalibState : uint8_t { None, Gyro, Level, Mag };
 
 enum FailsafeFlags : uint8_t { FS_RC = 1, FS_BAT_WARN = 2, FS_BAT_CRIT = 4 };
@@ -119,6 +119,8 @@ class FlightCore {
   void disarm(DisarmReason r);
   void event(const char* fmt, ...);
   bool laptopOk(char* why, int len) const;
+  bool magFresh() const;  // free flight: compass sample within the last 1 s
+  bool navXyOk() const;   // position usable for PosHold/nav: xy valid and (rig or fresh compass)
   void beginLaptop(Auto a);
   void endLaptop(const char* ev);
   void startFailsafe(const char* why);
@@ -148,6 +150,9 @@ class FlightCore {
   // sensor state
   Vec3 gyro_dps_{0, 0, 0}, acc_g_{0, 0, 0}, mag_{0, 0, 0};
   bool mag_seen_ = false, primed_ = false, imu_ok_ = false;
+  uint32_t mag_ms_ = 0;      // last compass sample (core clock)
+  float imu_bad_s_ = 0;      // consecutive time with no IMU data (read error or chip reset)
+  bool mag_lost_ev_ = false, z_lost_ = false;
   float baro_p0_ = 0, real_baro_alt_ = 0, baro_alt_ = 0;  // baro_alt_: what the estimator gets (real or rig)
   uint32_t rig_baro_ms_ = 0;
   float vbat_ = 0;

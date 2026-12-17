@@ -103,8 +103,10 @@ const char* settingName(int i);
 // Parses the whole text as a number and range-checks it; on failure writes a reason to err.
 bool settingSet(Settings* s, const char* name, const char* value_text, char* err, int errlen);
 bool settingGet(const Settings& s, const char* name, char* out, int outlen);
-// True for settings that must not change while armed (rig_mode, looptime, ESC rate, calibration).
+// True for settings that must not change while armed (rig_mode, looptime, ESC rate, calibration, rig/tilt limits).
 bool settingIsArmedLocked(const char* name);
+// True for settings that take effect only at the next arm (filters, alt/pos controller, estimator weights).
+bool settingAppliesAtArm(const char* name);
 
 uint16_t crc16ccitt(const uint8_t* data, int len);  // poly 0x1021, init 0xFFFF
 // Format: 'QNS1', u8 version, u16 count, count*{u32 fnv1a(name), 4-byte value}, u16 CRC (big endian). Little endian fields.

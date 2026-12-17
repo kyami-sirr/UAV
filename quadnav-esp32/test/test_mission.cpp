@@ -27,6 +27,10 @@ TEST(mission_add_validation) {
   GeoRef g = home(); Mission m;
   Wp bad = mk(g, 1, 1, 1); bad.lat_e7 = 950000000; CHECK(!m.add(bad));
   bad = mk(g, 1, 1, 1); bad.alt_m = NAN; CHECK(!m.add(bad));
+  // Waypoint/Hold altitude 1..120 m relative to home; Land ignores alt
+  CHECK(!m.add(mk(g, 1, 1, 0.9f))); CHECK(!m.add(mk(g, 1, 1, 120.5f))); CHECK(!m.add(mk(g, 1, 1, -5, WpAction::Hold, 3)));
+  CHECK(m.add(mk(g, 1, 1, 120))); CHECK(m.add(mk(g, 1, 1, 1, WpAction::Hold, 3))); CHECK(m.add(mk(g, 1, 1, 0, WpAction::Land)));
+  m.clear();
   for (int i = 0; i < Mission::MAX; i++) CHECK(m.add(mk(g, i, 0, 1)));
   CHECK(!m.add(mk(g, 1, 1, 1)));
   CHECK(m.remove(0)); CHECK(m.count() == Mission::MAX - 1); CHECK(!m.remove(99));
@@ -66,7 +70,7 @@ TEST(fly_through_then_hold_forever) {
 }
 TEST(hold_time_counts_down) {
   Settings s = defs(); GeoRef g = home(); NavFsm f; f.init(&s); Mission m;
-  m.add(mk(g, 0, 0, 0, WpAction::Hold, 10)); m.add(mk(g, 30, 0, 0));
+  m.add(mk(g, 0, 0, 1, WpAction::Hold, 10)); m.add(mk(g, 30, 0, 1));
   Vec3 pos{0, 0, 0}; char why[64];
   CHECK(f.start(m, g, pos, true, why, sizeof why));
   int n = 0; NavCmd c;
@@ -133,7 +137,7 @@ TEST(pause_keeps_rth_and_hold_targets) {
   for (int i = 0; i < 300; i++) { c = f.update(0.02f, pos, alt, true, false); alt = c.target_alt_up; }
   CHECK(alt > 10.5f); CHECK_NEAR(c.target_n, 3, 1e-4); CHECK_NEAR(c.ff_vn, 0, 1e-6);  // still climbing in place
   // Holding keeps the WP point across pause
-  GeoRef g = home(); NavFsm h; h.init(&s); Mission m; m.add(mk(g, 0, 0, 0, WpAction::Hold, 10)); m.add(mk(g, 30, 0, 0));
+  GeoRef g = home(); NavFsm h; h.init(&s); Mission m; m.add(mk(g, 0, 0, 1, WpAction::Hold, 10)); m.add(mk(g, 30, 0, 1));
   Vec3 p0{0, 0, 0}; char why[64]; h.start(m, g, p0, true, why, sizeof why);
   h.update(0.02f, p0, 0, true, false); CHECK(h.state() == NavState::Holding);
   Vec3 p1{1.5f, 0, 0}; h.pause(p1);
@@ -144,7 +148,7 @@ TEST(pos_loss_in_rth_and_holding) {
   Settings s = defs(); GeoRef g = home(); NavFsm f; f.init(&s); Vec3 pos{3, 0, -5};
   f.startRth(pos); NavCmd c = f.update(0.02f, pos, 5, false, false);
   CHECK(f.state() == NavState::Landing); CHECK(!c.hold_xy); CHECK(c.descend);
-  NavFsm h; h.init(&s); Mission m; m.add(mk(g, 0, 0, 0, WpAction::Hold, 10)); m.add(mk(g, 30, 0, 0));
+  NavFsm h; h.init(&s); Mission m; m.add(mk(g, 0, 0, 1, WpAction::Hold, 10)); m.add(mk(g, 30, 0, 1));
   Vec3 p0{0, 0, 0}; char why[64]; h.start(m, g, p0, true, why, sizeof why);
   h.update(0.02f, p0, 0, true, false); CHECK(h.state() == NavState::Holding);
   c = h.update(0.02f, p0, 0, false, false); CHECK(h.state() == NavState::Landing); CHECK(!c.hold_xy);

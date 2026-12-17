@@ -103,8 +103,22 @@ bool settingGet(const Settings& s, const char* name, char* out, int outlen) {
 }
 
 bool settingIsArmedLocked(const char* name) {
-  static const char* const kExact[] = {"rig_mode", "looptime_us", "esc_rate_hz"};
+  static const char* const kExact[] = {"rig_mode", "looptime_us", "esc_rate_hz", "rig_pwm_max", "rig_pwm_offset",
+                                       "rig_tilt_max", "max_tilt_disarm"};
   static const char* const kPrefix[] = {"acc_off_", "gyro_off_", "mag_bias_", "mag_scale_", "mag_dev_"};
+  for (const char* n : kExact) if (std::strcmp(name, n) == 0) return true;
+  for (const char* p : kPrefix) if (std::strncmp(name, p, std::strlen(p)) == 0) return true;
+  return false;
+}
+
+bool settingAppliesAtArm(const char* name) {
+  // copied into filters/controllers/estimator by FlightCore::applySettings (some also read live: the copy wins)
+  static const char* const kExact[] = {"gyro_lpf_hz", "gyro_notch_hz", "gyro_notch_q", "dterm_lpf_hz", "acc_lpf_hz",
+                                       "pid_sum_limit", "iterm_limit", "alt_p", "max_climb", "max_descent",
+                                       "hover_thr_us", "motor_idle_us", "motor_max_us", "throttle_max_us", "pos_p",
+                                       "nav_max_bank", "gps_min_sats", "max_eph", "rig_wind_n", "rig_wind_e",
+                                       "rig_home_lat_e7", "rig_home_lon_e7"};
+  static const char* const kPrefix[] = {"vz_", "vel_", "w_"};
   for (const char* n : kExact) if (std::strcmp(name, n) == 0) return true;
   for (const char* p : kPrefix) if (std::strncmp(name, p, std::strlen(p)) == 0) return true;
   return false;

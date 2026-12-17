@@ -119,6 +119,37 @@ TEST(save_flags_and_defaults) {
   CHECK(r.core.settings().nav_speed == 2.0f);
 }
 
+TEST(defaults_keeps_boot_gyro_calibration) {
+  th::CoreRig r; qn::Cli cli;
+  r.calibrate();
+  qn::Settings& s = r.core.settings();
+  s.gyro_off_x = 1.5f; s.gyro_off_y = -2.f; s.gyro_off_z = 0.25f;  // measured at boot, never re-measured
+  CHECK(ok(run(cli, r.core, "defaults")));
+  CHECK(s.gyro_off_x == 1.5f && s.gyro_off_y == -2.f && s.gyro_off_z == 0.25f);
+}
+
+TEST(set_while_armed_says_when_it_applies) {
+  th::CoreRig r; qn::Cli cli;
+  CHECK(run(cli, r.core, "set vz_p 100") == "OK\n");  // disarmed: picked up at arm anyway
+  r.calibrate();
+  CHECK(r.arm());
+  CHECK(run(cli, r.core, "set rate_rp_p 4") == "OK\n");  // live
+  CHECK(run(cli, r.core, "set rate_y_d 0.01") == "OK\n");
+  CHECK(run(cli, r.core, "set vz_p 90") == "OK (berlaku setelah arm ulang)\n");
+  CHECK(run(cli, r.core, "set gyro_lpf_hz 80") == "OK (berlaku setelah arm ulang)\n");
+  CHECK(err(run(cli, r.core, "set nav_speed 99")));
+  CHECK(err(run(cli, r.core, "set rig_pwm_max 2000")));  // armed-locked
+}
+
+TEST(wp_alt_out_of_range_has_reason) {
+  th::CoreRig r; qn::Cli cli;
+  std::string o = run(cli, r.core, "wp add -6.2001 106.8166 0");
+  CHECK(err(o) && has(o, "1..120"));
+  CHECK(err(run(cli, r.core, "wp hold -6.2001 106.8166 150 5")));
+  CHECK(ok(run(cli, r.core, "wp land -6.2001 106.8166")));
+  CHECK(r.core.mission().count() == 1);
+}
+
 TEST(armed_refuses_unsafe_commands) {
   th::CoreRig r; qn::Cli cli;
   r.calibrate();

@@ -39,6 +39,7 @@ const char* reasonText(DisarmReason r) {
     case DisarmReason::Landed: return "MENDARAT";
     case DisarmReason::RcLostGround: return "RC HILANG DI DARAT";
     case DisarmReason::CalibFail: return "KALIBRASI GAGAL";
+    case DisarmReason::ImuFail: return "IMU HILANG";
     default: return "-";
   }
 }
@@ -83,7 +84,7 @@ void FlightCore::applySettings() {
   nav_.init(&s_);
 }
 
-// Boot-time init; settings changes are picked up again at every arm (applySettings).
+// Boot-time init; settings changes are picked up again at every arm (applySettings), rate gains live in control().
 void FlightCore::init(const Settings& s) {
   s_ = s;
   applySettings();
@@ -137,6 +138,9 @@ void FlightCore::step(const CoreInputs& in, CoreOutputs* out) {
     if (tilt_s_ > 0.1f) disarm(rig ? DisarmReason::RigTilt : DisarmReason::Tilt);
   }
 
+  // IMU loss: read errors, or a reset chip reading all zeros; the attitude would freeze
+  if (armed_ && imu_bad_s_ > 0.05f) disarm(DisarmReason::ImuFail);
+
   control(dt, out);
   fillTelem(in, *out);
 }
@@ -144,6 +148,9 @@ void FlightCore::step(const CoreInputs& in, CoreOutputs* out) {
 void FlightCore::sensors(const CoreInputs& in, float dt) {
   const uint32_t now_ms = (uint32_t)(clock_us_ / 1000);
   const bool rig = s_.rig_mode;
+  bool zero = true;
+  for (int i = 0; i < 3; i++) zero &= in.acc_raw[i] == 0 && in.gyr_raw[i] == 0;
+  imu_bad_s_ = (!in.imu_ok || zero) ? imu_bad_s_ + dt : 0;
   imu_ok_ = in.imu_ok;
   if (in.imu_ok) {
     Vec3 g = mapGyroRaw(in.gyr_raw), a = mapAccRaw(in.acc_raw, s_);
@@ -177,6 +184,7 @@ void FlightCore::sensors(const CoreInputs& in, float dt) {
     if (calib_ == CalibState::Mag) mcal_.feed(in.mag_raw);
     mag_ = mapMagRaw(in.mag_raw, s_);
     mag_seen_ = mag_valid = true;
+    mag_ms_ = now_ms;
   }
   if (in.imu_ok) {
     if (!primed_) { ahrs_.reset(acc_g_, mag_seen_ ? mag_ : Vec3{0, 0, 0}); primed_ = true; }
@@ -200,7 +208,8 @@ void FlightCore::sensors(const CoreInputs& in, float dt) {
     if (gps_.valid_fix && gps_.fix_type >= 3 && gps_.num_sv >= s_.gps_min_sats && gps_.hacc_m <= s_.max_eph) {
       gps_good_ms_ = now_ms; gps_good_seen_ = true;
       gps_good_lat_ = gps_.lat_e7; gps_good_lon_ = gps_.lon_e7;
-      if (!rig && armed_ && !est_.homeSet()) { est_.setHomeXY(gps_good_lat_, gps_good_lon_); event("HOME DISET"); }
+      // only on the ground: a home set mid-air would send RTH/failsafe to wherever the fix came in
+      if (!rig && armed_ && !airborne_ && !est_.homeSet()) { est_.setHomeXY(gps_good_lat_, gps_good_lon_); event("HOME DISET"); }
     }
     if (!rig) est_.correctGps(gps_, now_ms);
   }
@@ -221,13 +230,18 @@ bool FlightCore::laptopOk(char* why, int len) const {
   return true;
 }
 
+bool FlightCore::magFresh() const {
+  return mag_seen_ && (uint32_t)(clock_us_ / 1000) - mag_ms_ < 1000;
+}
+bool FlightCore::navXyOk() const { return est_.xyValid() && (s_.rig_mode || magFresh()); }
+
 bool FlightCore::armCheck(char* why, int len) const {
   const char* r = nullptr;
   if (!rc_ok_) r = "RC tidak valid";
   else if (ch_[2] >= 1050) r = "stik throttle belum di bawah";
   else if (calib_ != CalibState::None) r = "kalibrasi belum selesai";
   else if (mt_left_s_ > 0) r = "motor test sedang berjalan";
-  else if (!imu_ok_ || !ahrs_.healthy()) r = "sensor IMU error";
+  else if (!imu_ok_ || imu_bad_s_ > 0 || !ahrs_.healthy()) r = "sensor IMU error";
   else if (std::fabs(ahrs_.rollDeg()) >= 25 || std::fabs(ahrs_.pitchDeg()) >= 25) r = "drone miring > 25 derajat";
   else if (vbat_ >= 3.f && vbat_ <= s_.bat_crit_v) r = "baterai kritis";
   if (r) { say(why, len, r); return false; }
@@ -257,7 +271,7 @@ void FlightCore::doArm() {
   flying_ = airborne_ = laptop_mode_ = false;
   auto_ = Auto::None;
   failsafe_ = takeover_hold_ = false;
-  alt_on_ = pos_on_ = alt_rate_ = false;
+  alt_on_ = pos_on_ = alt_rate_ = z_lost_ = false;
   nav_.abort();
   thr_hi_s_ = landed_s_ = tilt_s_ = bat_crit_s_ = 0;
   bat_crit_done_ = false;
@@ -303,7 +317,7 @@ void FlightCore::startFailsafe(const char* ev) {
   laptop_mode_ = takeover_hold_ = false;
   auto_ = Auto::Nav;
   ref_valid_ = false;  // recaptured from the sticks on the next valid frame
-  if (est_.xyValid() && est_.homeSet()) { nav_.startRth(est_.pos()); event("RTH"); }
+  if (navXyOk() && est_.homeSet()) { nav_.startRth(est_.pos()); event("RTH"); }
   else { nav_.startLand(est_.pos()); event("MENDARAT"); }
 }
 
@@ -393,7 +407,12 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
   FlightMode m = laptop_mode_ ? laptop_mode_val_ : base_mode_;
   if (auto_ != Auto::None) m = FlightMode::Auto;
   else if (takeover_hold_) m = (centred(ch_[0]) && centred(ch_[1])) ? FlightMode::PosHold : FlightMode::AltHold;
-  if (m == FlightMode::PosHold && !est_.xyValid()) m = FlightMode::AltHold;
+  // free flight without a fresh compass: heading is unknown, so no position control (rig: virtual, unaffected)
+  const bool xy_ok = navXyOk();
+  const bool mag_lost = armed_ && !s_.rig_mode && est_.xyValid() && !magFresh();
+  if (mag_lost && !mag_lost_ev_) event("KOMPAS HILANG");
+  mag_lost_ev_ = mag_lost;
+  if (m == FlightMode::PosHold && !xy_ok) m = FlightMode::AltHold;
   mode_ = m;
 
   ground_idle_ = !armed_ || (!flying_ && ch_[2] < 1050);
@@ -409,14 +428,14 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
   float hdg_target = 0;
 
   if (m == FlightMode::Auto && auto_ == Auto::Nav) {
-    navcmd_ = nav_.update(dt, pos, alt, est_.xyValid(), landed_s_ >= 1.f);
-    if (navcmd_.hold_xy && est_.xyValid()) {
+    navcmd_ = nav_.update(dt, pos, alt, xy_ok, landed_s_ >= 1.f);
+    if (navcmd_.hold_xy && xy_ok) {
       use_pos = true; tn = navcmd_.target_n; te = navcmd_.target_e;
       ffn = navcmd_.ff_vn; ffe = navcmd_.ff_ve;
       if (navcmd_.speed_limit > 0) spd = navcmd_.speed_limit;
     }
     hdg_cmd = navcmd_.heading_valid; hdg_target = navcmd_.heading_deg;
-  } else if ((m == FlightMode::Auto || m == FlightMode::PosHold) && est_.xyValid() &&
+  } else if ((m == FlightMode::Auto || m == FlightMode::PosHold) && xy_ok &&
              (m == FlightMode::Auto || (centred(ch_[0]) && centred(ch_[1])))) {
     if (!pos_on_) { latch_n_ = pos.x; latch_e_ = pos.y; }  // latch where the sticks centred
     use_pos = true; tn = latch_n_; te = latch_e_;
@@ -441,9 +460,18 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
   // altitude / throttle
   if (m == FlightMode::Angle) {
     thr_ = idle + constrainf((ch_[2] - 1000.f) / 1000.f, 0, 1) * (throttleCap(s_) - idle);
-    alt_on_ = false;
+    alt_on_ = z_lost_ = false;
     return;
   }
+  if (!s_.rig_mode && !est_.zValid()) {  // free flight, baro lost: no altitude to hold, descend open loop
+    if (!z_lost_) event("BARO HILANG, TURUN");
+    z_lost_ = true;
+    alt_on_ = false;
+    // shortcut: fixed 10% of the idle..hover span below hover, not a measured rate; tune if real descents are off
+    thr_ = hover - 0.1f * (hover - idle);
+    return;
+  }
+  z_lost_ = false;
   if (!alt_on_) { alt_.reset(alt, vz, airborne_ ? thr_ : hover); alt_rate_ = false; }
   alt_on_ = true;
   if (auto_ == Auto::Takeoff) alt_.setTargetAlt(takeoff_alt_);
@@ -476,6 +504,9 @@ void FlightCore::control(float dt, CoreOutputs* out) {
     for (auto& p : pid_) p.reset();
     mix_sat_ = false;
   } else {
+    // rate gains are live (tuning on the rig with set); filters and limits stay as applied at arm
+    for (int i = 0; i < 2; i++) { pid_[i].p = s_.rate_rp_p; pid_[i].i = s_.rate_rp_i; pid_[i].d = s_.rate_rp_d; }
+    pid_[2].p = s_.rate_y_p; pid_[2].i = s_.rate_y_i; pid_[2].d = s_.rate_y_d;
     const float rr = angleToRate(sp_roll_, ahrs_.rollDeg(), s_.angle_p, s_.max_rate_rp);
     const float pr = angleToRate(sp_pitch_, ahrs_.pitchDeg(), s_.angle_p, s_.max_rate_rp);
     const float r = pid_[0].update(rr, gyro_dps_.x, dt, mix_sat_, flying_);
@@ -549,6 +580,7 @@ bool FlightCore::cmdTakeoff(float alt_m, char* why, int len) {
   if (!armed_) { say(why, len, "belum armed"); return false; }
   if (!(alt_m >= 0.5f && alt_m <= 100.f)) { say(why, len, "ketinggian harus 0.5..100 m"); return false; }
   if (!est_.zValid()) { say(why, len, "ketinggian (baro) belum valid"); return false; }
+  if (!s_.rig_mode && est_.xyValid() && !magFresh()) { say(why, len, "kompas tidak ada data"); return false; }
   nav_.abort();
   takeoff_alt_ = est_.altUp() + alt_m;
   pos_on_ = false;  // latch the current position
@@ -561,6 +593,10 @@ bool FlightCore::cmdMode(FlightMode m, char* why, int len) {
   if (!laptopOk(why, len)) return false;
   if (m == FlightMode::Auto) { say(why, len, "pakai takeoff/mission/rth/land"); return false; }
   if (m == FlightMode::Angle && flying_ && ch_[2] < 1300) { say(why, len, "stik throttle terlalu rendah untuk ANGLE"); return false; }
+  if (m != FlightMode::Angle && !s_.rig_mode) {
+    if (!est_.zValid()) { say(why, len, "ketinggian (baro) belum valid"); return false; }
+    if (m == FlightMode::PosHold && !magFresh()) { say(why, len, "kompas tidak ada data"); return false; }
+  }
   if (auto_ != Auto::None) { nav_.abort(); auto_ = Auto::None; failsafe_ = false; }
   takeover_hold_ = false;
   laptop_mode_ = true;
@@ -574,6 +610,7 @@ bool FlightCore::cmdMissionStart(char* why, int len) {
   if (!armed_ || !flying_) { say(why, len, "harus armed dan terbang"); return false; }
   if (!est_.homeSet()) { say(why, len, "home belum ada"); return false; }
   if (est_.eph() > s_.max_eph) { say(why, len, "GPS belum akurat (EPH)"); return false; }
+  if (!s_.rig_mode && !magFresh()) { say(why, len, "kompas tidak ada data"); return false; }
   if (!nav_.start(mission_, est_.home(), est_.pos(), est_.xyValid(), why, len)) return false;
   beginLaptop(Auto::Nav);
   event("MISI MULAI");
@@ -610,6 +647,7 @@ bool FlightCore::cmdRth(char* why, int len) {
   if (rc_ok_ && !laptopOk(why, len)) return false;
   if (!armed_ || !flying_) { say(why, len, "harus armed dan terbang"); return false; }
   if (!est_.xyValid() || !est_.homeSet()) { say(why, len, "posisi/home belum valid"); return false; }
+  if (!navXyOk()) { say(why, len, "kompas tidak ada data"); return false; }
   nav_.startRth(est_.pos());
   beginLaptop(Auto::Nav);
   event("RTH");

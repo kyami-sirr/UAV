@@ -189,7 +189,8 @@ void Cli::execute(const char* line, FlightCore& fc, TextSink& o) {
       return;
     }
     if (!ok) { say(o, "ERR angka tidak valid"); return; }
-    if (!fc.mission().add(wp)) say(o, "ERR misi penuh atau waypoint tidak valid");
+    if (fc.mission().count() >= Mission::MAX) say(o, "ERR misi penuh (maks %d)", Mission::MAX);
+    else if (!fc.mission().add(wp)) say(o, "ERR ketinggian WP harus 1..120 m dari home");
     else say(o, "OK waypoint %d", fc.mission().count());
   } else if (is("mission")) {
     const char* w = argc > 1 ? a[1] : "";
@@ -213,7 +214,8 @@ void Cli::execute(const char* line, FlightCore& fc, TextSink& o) {
   else if (is("set")) {
     if (argc != 3) usage("set <nama> <nilai>");
     else if (armed && settingIsArmedLocked(a[1])) armedErr();
-    else res(settingSet(&s, a[1], a[2], why, sizeof why));
+    else if (!settingSet(&s, a[1], a[2], why, sizeof why)) say(o, "ERR %s", why);
+    else say(o, armed && settingAppliesAtArm(a[1]) ? "OK (berlaku setelah arm ulang)" : "OK");
   } else if (is("get")) {
     char v[32];
     if (argc != 2) usage("get <nama>");
@@ -229,7 +231,12 @@ void Cli::execute(const char* line, FlightCore& fc, TextSink& o) {
     else { save_ = true; say(o, "OK"); }
   } else if (is("defaults")) {
     if (armed) armedErr();
-    else { settingsDefaults(&s); say(o, "OK setting kembali ke default (ketik save untuk menyimpan)"); }
+    else {
+      const float g[3] = {s.gyro_off_x, s.gyro_off_y, s.gyro_off_z};  // boot calibration, session-only
+      settingsDefaults(&s);
+      s.gyro_off_x = g[0]; s.gyro_off_y = g[1]; s.gyro_off_z = g[2];
+      say(o, "OK setting kembali ke default (ketik save untuk menyimpan)");
+    }
   } else if (is("calib")) {
     const char* w = argc > 1 ? a[1] : "";
     const char* k = nullptr;

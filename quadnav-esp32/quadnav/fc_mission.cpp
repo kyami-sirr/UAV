@@ -8,7 +8,9 @@ namespace qn {
 static bool wpValid(const Wp& w) {
   return w.lat_e7 >= -900000000 && w.lat_e7 <= 900000000 && w.lon_e7 >= -1800000000 &&
          w.lon_e7 <= 1800000000 && std::isfinite(w.alt_m) && std::isfinite(w.param) &&
-         std::isfinite(w.speed_mps) && (uint8_t)w.action <= (uint8_t)WpAction::Rth;
+         std::isfinite(w.speed_mps) && (uint8_t)w.action <= (uint8_t)WpAction::Rth &&
+         // flown-to altitude, relative to home: never into the ground, never above the legal ceiling
+         ((w.action != WpAction::Waypoint && w.action != WpAction::Hold) || (w.alt_m >= 1.f && w.alt_m <= 120.f));
 }
 
 bool Mission::add(const Wp& w) {

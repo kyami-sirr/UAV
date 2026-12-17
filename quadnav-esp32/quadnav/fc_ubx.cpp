@@ -63,7 +63,7 @@ int ubxConfigSequence(uint8_t* out, int cap, uint32_t baud) {
   prt[12] = 1; prt[14] = 1;  // inProtoMask / outProtoMask = UBX
   const uint8_t rate[6] = {0xC8, 0x00, 0x01, 0x00, 0x01, 0x00};
   const uint8_t msg[3] = {0x01, 0x07, 1};
-  uint8_t nav5[36] = {1, 0, 7};  // mask dyn, dynModel 7 (airborne <1g)
+  uint8_t nav5[36] = {1, 0, 7};  // mask dyn, dynModel 7 (airborne <2g)
   int n = 0, r;
   r = ubxBuild(0x06, 0x00, prt, 20, out + n, cap - n);
   if (r < 0) return -1;
