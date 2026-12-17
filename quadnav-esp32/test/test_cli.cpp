@@ -44,12 +44,55 @@ TEST(wp_add_list_clear) {
 }
 
 TEST(wp_here_needs_position) {
-  th::CoreRig r; qn::Cli cli;
+  {
+    th::CoreRig r; qn::Cli cli;
+    r.run(10);
+    CHECK(err(run(cli, r.core, "wp here 5")) && r.core.mission().count() == 0);
+  }
+  th::CoreRig r(0); qn::Cli cli;
   r.calibrate();
-  r.run(500);
-  std::string h = run(cli, r.core, "wp here 5");
-  if (r.t().xy_valid && r.t().home_set) CHECK(ok(h) && r.core.mission().count() == 1);
-  else CHECK(err(h) && r.core.mission().count() == 0);
+  CHECK(r.arm());
+  r.gpsFix(true);
+  r.run(100);
+  CHECK(r.t().xy_valid && r.t().home_set);
+  CHECK(ok(run(cli, r.core, "wp here 5")));
+  CHECK(r.core.mission().count() == 1);
+  const qn::Wp& w = r.core.mission().at(0);
+  CHECK(std::abs(w.lat_e7 - (-62001234)) < 200);  // ~2 m
+  CHECK(std::abs(w.lon_e7 - 1068166000) < 200);
+  CHECK(w.alt_m == 5.f);
+}
+
+TEST(parse_edges_and_armed_calibration_set) {
+  th::CoreRig r; qn::Cli cli;
+  CHECK(ok(run(cli, r.core, "wp add -0.5 .5 3")));
+  CHECK(r.core.mission().at(0).lat_e7 == -5000000 && r.core.mission().at(0).lon_e7 == 5000000);
+  CHECK(err(run(cli, r.core, "wp add 12345.0 1 3")));
+  CHECK(err(run(cli, r.core, "wp add 90.0000001 1 3")));
+  CHECK(err(run(cli, r.core, "wp add 91 1 3")));
+  CHECK(ok(run(cli, r.core, "wp add 90 -180 3")));
+  CHECK(err(run(cli, r.core, "wp add 1 181 3")));
+  CHECK(err(run(cli, r.core, "wp add . 1 3")));
+  r.calibrate();
+  CHECK(r.arm());
+  CHECK(err(run(cli, r.core, "set mag_bias_x 1")));
+}
+
+TEST(tele_extreme_values_fit) {
+  qn::Cli cli;
+  th::CoreRig r; r.run(10);
+  qn::Telemetry t = r.t();
+  t.t_ms = 4294967295u;
+  t.pos = {99999.99f, -99999.99f, 0}; t.vel = {-999.9f, -999.9f, -999.9f};
+  t.alt_up = -99999.99f; t.target_alt = 99999.99f; t.roll = t.pitch = -180.f; t.heading = 359.9f;
+  for (int i = 0; i < 4; i++) t.motor_cmd[i] = 65535;
+  t.throttle = 65535; t.ch5 = t.ch6 = 65535; t.vbat = 99.99f; t.wp_index = 29;
+  t.loop_dt_mean_us = t.loop_dt_max_us = 99999.f; t.failsafe = 255; t.gps_sats = t.gps_fix = 255;
+  Cap h, d;
+  cli.formatTeleHeader(h);
+  cli.formatTele(t, d);
+  CHECK(commas(h.s) == commas(d.s));
+  CHECK(lines(d.s) == 1 && d.s.size() > 100);
 }
 
 TEST(set_get_roundtrip_and_errors) {

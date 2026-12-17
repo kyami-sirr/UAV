@@ -9,7 +9,7 @@ namespace qn {
 namespace {
 
 void say(TextSink& o, const char* fmt, ...) {
-  char b[200];
+  char b[320];  // telemetry line: 30 columns, worst case well under this
   va_list a;
   va_start(a, fmt);
   vsnprintf(b, sizeof b, fmt, a);
@@ -139,16 +139,14 @@ void Cli::execute(const char* line, FlightCore& fc, TextSink& o) {
     if (argc != 2 || !parseF(a[1], &m)) usage("takeoff <meter>");
     else res(fc.cmdTakeoff(m, why, sizeof why));
   } else if (is("mode")) {
-    FlightMode m = FlightMode::Angle;
     if (argc != 2) usage("mode angle|althold|poshold");
-    else if (!strcmp(a[1], "angle")) res(fc.cmdMode(m, why, sizeof why));
+    else if (!strcmp(a[1], "angle")) res(fc.cmdMode(FlightMode::Angle, why, sizeof why));
     else if (!strcmp(a[1], "althold")) res(fc.cmdMode(FlightMode::AltHold, why, sizeof why));
     else if (!strcmp(a[1], "poshold")) res(fc.cmdMode(FlightMode::PosHold, why, sizeof why));
     else usage("mode angle|althold|poshold");
   } else if (is("wp")) {
     const char* w = argc > 1 ? a[1] : "";
     Wp wp{};
-    float v;
     int idx;
     bool ok = true;
     if (!strcmp(w, "add") && (argc == 5 || argc == 6)) {
@@ -190,7 +188,6 @@ void Cli::execute(const char* line, FlightCore& fc, TextSink& o) {
       usage("wp add|hold|land|rth|here|list|del|clear (lihat help)");
       return;
     }
-    (void)v;
     if (!ok) { say(o, "ERR angka tidak valid"); return; }
     if (!fc.mission().add(wp)) say(o, "ERR misi penuh atau waypoint tidak valid");
     else say(o, "OK waypoint %d", fc.mission().count());
