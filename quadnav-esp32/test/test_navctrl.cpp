@@ -57,7 +57,7 @@ TEST(pos_speed_limit_caps_target_velocity) {
 TEST(pos_reset_while_moving_no_kick) {
   PosController p; p.init(defs()); p.setTarget(0, 0); p.reset();
   float r, p1, p2; p.update(0.02f, {0, 0, 0}, {1, 0, 0}, 0, &r, &p1);
-  p.update(0.02f, {0, 0, 0}, {1, 0, 0}, 0, &r, &p2);
+  for (int k = 0; k < 50; k++) p.update(0.02f, {0, 0, 0}, {1, 0, 0}, 0, &r, &p2);
   CHECK(fabsf(p1 - p2) < 3.f);
 }
 TEST(alt_descent_clamped) {
