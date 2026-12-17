@@ -60,13 +60,15 @@ Saat boot, banner menampilkan `RIG MODE AKTIF` atau `MODE TERBANG BEBAS`. Kalibr
 
 ## 4. Atur failsafe penerima FS-iA6B
 
-Penerima tetap mengirim frame PPM yang valid setelah remote dimatikan, dengan nilai failsafe. Firmware mengenalinya sebagai RC hilang jika CH3 < 950 us atau CH6 OFF. Maka:
+Penerima tetap mengirim frame PPM yang valid setelah remote dimatikan, dengan nilai failsafe. Firmware mengenalinya sebagai RC hilang jika tidak ada frame selama `rc_timeout_ms` atau **CH3 < 950 us** (`rx_failsafe_us`). CH6 OFF bukan tanda RC hilang: CH6 OFF hanya berarti pilot mengambil alih dari laptop. Failsafe CH6 OFF dipasang supaya laptop tidak memegang kendali saat RC hilang. Maka:
 
-1. Endpoint throttle sekitar 120% agar CH3 bisa turun jauh di bawah 1000 us.
-2. Di menu failsafe FS-i6, set **CH3 ≈ 900 us** dan **CH6 OFF**.
-3. Matikan remote, ketik `status`. Harus tampil `rc HILANG`. Hidupkan lagi, harus kembali `rc ok`.
+1. Set endpoint throttle (CH3) di remote ke 120%.
+2. Turunkan stik throttle ke paling bawah (CH3 jauh di bawah 1000 us).
+3. Di menu failsafe FS-i6, simpan nilai failsafe **CH3** (posisi stik sekarang, sekitar 900 us) dan **CH6 OFF**.
+4. Kembalikan endpoint throttle ke **100%**. Wajib: jika tetap 120%, stik paling bawah terbaca sekitar 900 us, firmware menganggap RC hilang saat throttle rendah, dan arm ditolak.
+5. Stik throttle paling bawah, remote hidup: `status` harus `rc ok`. Matikan remote: `status` harus `rc HILANG`. Hidupkan lagi: harus kembali `rc ok`.
 
-Jangan terbang sebelum langkah 3 lolos.
+Jangan pernah menurunkan `rx_failsafe_us` untuk "memperbaiki" `rc HILANG` saat stik di bawah: perbaiki endpoint-nya (langkah 4). Jangan terbang sebelum langkah 5 lolos.
 
 ## 5. Daftar perintah
 
@@ -131,7 +133,7 @@ tele 10
 kill
 ```
 
-`motor test`, `calib`, `set rig_mode`, `defaults`, `mission load`, dan `save` ditolak saat armed. `motor test` maksimal 1300 us dan 5 detik, hanya saat disarm.
+`motor test`, `calib`, `defaults`, `mission load`, `save`, serta `set` untuk `rig_mode`, `looptime_us`, `esc_rate_hz`, `rig_pwm_max`, `rig_pwm_offset`, `rig_tilt_max`, `max_tilt_disarm` dan setting kalibrasi ditolak saat armed. `defaults` tidak menghapus kalibrasi gyro yang diukur saat boot. Ketinggian `wp add`/`wp hold` harus 1..120 m relatif terhadap home. `motor test` maksimal 1300 us dan 5 detik, hanya saat disarm.
 
 ## 6. Urutan uji bertahap
 
@@ -150,7 +152,11 @@ Baling-baling dipasang, drone di rig bola-sendi. **Tahan rangka dalam posisi dat
 
 `rate_rp_i` dinaikkan ke 8 (v36: 0.2) berdasarkan fisika rig di simulator. Verifikasi di rig sungguhan: mode Angle, gerak stik kecil bertahap, perhatikan osilasi dan windup, sebelum terbang bebas. Atur `angle_p`, `rate_rp_p`, `rate_rp_d` dengan `set`, lalu `save`.
 
+Saat armed, `set` langsung berlaku untuk gain rate (`rate_rp_p/i/d`, `rate_y_p/i/d`), `angle_p`, `max_angle`, `max_rate_rp`, `max_yaw_rate`, dan setting navigasi (`nav_speed`, `wp_radius`, `rth_alt`, dst.). Filter (`gyro_lpf_hz`, `gyro_notch_*`, `dterm_lpf_hz`, `acc_lpf_hz`), `iterm_limit`, `pid_sum_limit`, kontroler ketinggian/posisi (`alt_p`, `vz_*`, `max_climb`, `max_descent`, `hover_thr_us`, `pos_p`, `vel_*`, `nav_max_bank`), batas motor/throttle, dan bobot estimator (`w_*`, `gps_min_sats`, `max_eph`) baru berlaku setelah disarm lalu arm lagi; jawabannya `OK (berlaku setelah arm ulang)`.
+
 ### (c) Rig + misi virtual
+
+Di dalam ruangan tanpa fix GPS, home rig = `rig_home_lat_e7`/`rig_home_lon_e7` (default 0, 0). Set ke lokasimu (derajat x 10^7, mis. `set rig_home_lat_e7 -62001234`, `set rig_home_lon_e7 1068166000`, lalu `save`) supaya titik `wp add` berada dalam `wp_max_dist` dari home.
 
 1. `arm`, `takeoff 5` (di rig mode, fisika translasi dihitung firmware).
 2. `wp here`, lalu tambah titik berjarak sekitar 15 m dengan `wp add`.
@@ -162,8 +168,8 @@ Baling-baling dipasang, drone di rig bola-sendi. **Tahan rangka dalam posisi dat
 Hanya setelah (a) sampai (c) lolos. Checklist:
 
 - [ ] Failsafe FS-iA6B terverifikasi (`rc HILANG` saat remote mati).
-- [ ] `status gps`: sat >= 6, fix 3D, home `ada`.
-- [ ] Baterai terisi; `bat_scale` sudah dikalibrasi.
+- [ ] `status gps` sebelum arm: sat >= 6, fix 3D. Home baru diset saat arm (atau setelah arm selama masih di darat); cek `status gps` setelah arm: home `ada`. Jika tidak, disarm dan tunggu fix.
+- [ ] Baterai terisi; `bat_scale` sudah dikalibrasi. Dengan baterai terpasang, `status` harus menunjukkan tegangan sebenarnya: jika terbaca < 3 V (lewat USB, atau kabel ADC lepas) semua pengaman baterai mati.
 - [ ] Kompas dikalibrasi (`calib mag`), heading benar.
 - [ ] Arah dan urutan motor terverifikasi, baling-baling terpasang benar.
 - [ ] `rate_rp_i` dan gain terverifikasi di rig.
@@ -179,6 +185,10 @@ Hanya setelah (a) sampai (c) lolos. Checklist:
 - Chip CH340 tidak bisa mendeteksi kabel USB yang dicabut, jadi firmware tidak tahu laptop hilang. Pengaman laptop-putus ada di remote: CH6 OFF atau `kill`.
 - `rig_mode 0` hanya untuk terbang bebas. Jangan pasang di rig dengan `rig_mode 0`, dan lepas baling-baling saat uji meja.
 - `motor test` hanya saat disarm, maks 1300 us, maks 5 detik.
+- IMU tidak terbaca (error I2C, atau chip reset sehingga semua nilai 0) lebih dari 50 ms saat armed: disarm (`IMU HILANG`).
+- Terbang bebas: home hanya diset di darat. Jika fix GPS baru datang saat sudah terbang, home tetap kosong: RTH dan misi ditolak, dan failsafe akan mendarat di tempat.
+- Terbang bebas: PosHold, misi, RTH, dan takeoff dengan GPS butuh data kompas dalam 1 detik terakhir (jika tidak, ditolak). Kompas hilang saat terbang (`KOMPAS HILANG`): PosHold turun ke AltHold, misi/RTH berubah jadi mendarat tanpa tahan posisi. Baro hilang (`BARO HILANG, TURUN`): AltHold/PosHold/auto turun dengan throttle tetap sedikit di bawah `hover_thr_us`; ambil alih dengan CH5 ke Angle. Rig mode tidak terpengaruh.
+- Setelah mendarat dengan AltHold/PosHold, jika disarm lewat stik tidak jalan, pindahkan CH5 ke Angle dengan throttle paling bawah lalu disarm lewat stik, atau pakai `kill`.
 
 ## 8. Menjalankan uji PC
 
@@ -214,4 +224,5 @@ Nilai default (output `dump`; ketik `dump` untuk daftar lengkap termasuk kalibra
 | `gps_min_sats` / `max_eph` | 6 / 3 | |
 | `rx_failsafe_us` / `rc_timeout_ms` | 950 / 500 | |
 | `bat_scale` | 1 | baru = sekarang x (multimeter / status), lihat 6(a) |
-| `bat_warn_v` / `bat_crit_v` | 10.5 / 9.9 | V |
+| `bat_warn_v` / `bat_crit_v` | 10.5 / 9.9 | V; semua pengaman baterai mati jika tegangan terbaca < 3 V |
+| `rig_home_lat_e7` / `rig_home_lon_e7` | 0 / 0 | home rig tanpa fix GPS, lihat 6(c) |
