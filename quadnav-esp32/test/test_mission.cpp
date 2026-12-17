@@ -71,7 +71,7 @@ TEST(hold_time_counts_down) {
   CHECK(f.start(m, g, pos, true, why, sizeof why));
   int n = 0; NavCmd c;
   for (int i = 0; i < 1000 && f.wpIndex() == 0; i++) { c = f.update(0.02f, pos, 0, true, false); if (f.state() == NavState::Holding) n++; }
-  CHECK_NEAR(n * 0.02f, 10, 0.1); CHECK(f.wpIndex() == 1); CHECK(f.state() == NavState::ToWp);
+  CHECK_NEAR(n * 0.02f, 10, 0.05); CHECK(f.wpIndex() == 1); CHECK(f.state() == NavState::ToWp);
 }
 TEST(rth_climbs_first) {
   Settings s = defs(); NavFsm f; f.init(&s);
@@ -119,4 +119,46 @@ TEST(pause_resume_goto) {
   CHECK(f.resume()); c = f.update(0.02f, pos, 5, true, false); CHECK(c.target_n > 49);
   CHECK(f.gotoWp(1)); CHECK(f.wpIndex() == 1); CHECK(!f.gotoWp(2));
   f.abort(); CHECK(!f.gotoWp(0));
+}
+
+TEST(pause_keeps_rth_and_hold_targets) {
+  Settings s = defs(); s.rth_alt = 30; NavFsm f; f.init(&s);
+  Vec3 pos{3, 4, -3}; f.startRth(pos);
+  f.update(0.02f, pos, 3, true, false);
+  pos.z = -10; f.pause(pos);
+  NavCmd c = f.update(0.02f, pos, 10, true, false);
+  CHECK_NEAR(c.target_alt_up, 10, 1e-6);
+  CHECK(f.resume());
+  float alt = 10;
+  for (int i = 0; i < 300; i++) { c = f.update(0.02f, pos, alt, true, false); alt = c.target_alt_up; }
+  CHECK(alt > 10.5f); CHECK_NEAR(c.target_n, 3, 1e-4); CHECK_NEAR(c.ff_vn, 0, 1e-6);  // still climbing in place
+  // Holding keeps the WP point across pause
+  GeoRef g = home(); NavFsm h; h.init(&s); Mission m; m.add(mk(g, 0, 0, 0, WpAction::Hold, 10)); m.add(mk(g, 30, 0, 0));
+  Vec3 p0{0, 0, 0}; char why[64]; h.start(m, g, p0, true, why, sizeof why);
+  h.update(0.02f, p0, 0, true, false); CHECK(h.state() == NavState::Holding);
+  Vec3 p1{1.5f, 0, 0}; h.pause(p1);
+  c = h.update(0.02f, p1, 0, true, false); CHECK_NEAR(c.target_n, 1.5, 1e-6);
+  CHECK(h.resume()); c = h.update(0.02f, p1, 0, true, false); CHECK_NEAR(c.target_n, 0, 1e-3);
+}
+TEST(pos_loss_in_rth_and_holding) {
+  Settings s = defs(); GeoRef g = home(); NavFsm f; f.init(&s); Vec3 pos{3, 0, -5};
+  f.startRth(pos); NavCmd c = f.update(0.02f, pos, 5, false, false);
+  CHECK(f.state() == NavState::Landing); CHECK(!c.hold_xy); CHECK(c.descend);
+  NavFsm h; h.init(&s); Mission m; m.add(mk(g, 0, 0, 0, WpAction::Hold, 10)); m.add(mk(g, 30, 0, 0));
+  Vec3 p0{0, 0, 0}; char why[64]; h.start(m, g, p0, true, why, sizeof why);
+  h.update(0.02f, p0, 0, true, false); CHECK(h.state() == NavState::Holding);
+  c = h.update(0.02f, p0, 0, false, false); CHECK(h.state() == NavState::Landing); CHECK(!c.hold_xy);
+}
+TEST(rth_above_rth_alt_keeps_alt) {
+  Settings s = defs(); NavFsm f; f.init(&s); Vec3 pos{3, 0, -25};
+  f.startRth(pos); NavCmd c = f.update(0.02f, pos, 25, true, false);
+  CHECK_NEAR(c.target_alt_up, 25, 1e-4);
+}
+TEST(deserialize_rejects_bad_lengths) {
+  GeoRef g = home(); Mission m; m.add(mk(g, 1, 1, 1));
+  uint8_t b[700]; int n = m.serialize(b, sizeof b);
+  Mission r; CHECK(!r.deserialize(b, n + 1)); CHECK(!r.deserialize(b, n - 1));
+  uint8_t big[700]; memset(big, 0, sizeof big); memcpy(big, "QNM1", 4); big[4] = 31;
+  uint16_t c = crc16ccitt(big, 5 + 31 * 21); big[5 + 31 * 21] = c >> 8; big[5 + 31 * 21 + 1] = c & 0xFF;
+  CHECK(!r.deserialize(big, 5 + 31 * 21 + 2)); CHECK(r.count() == 0);
 }

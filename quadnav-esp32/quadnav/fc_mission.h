@@ -69,12 +69,13 @@ class NavFsm {
   const Settings* s_ = nullptr;
   Mission m_;
   GeoRef home_{};
-  NavState state_ = NavState::Idle, prev_ = NavState::Idle;
+  NavState state_ = NavState::Idle;
   bool paused_ = false, xy_ok_ = true;
   int idx_ = 0, rth_phase_ = 0;
   float dist_ = 0, hold_left_ = 0;
   float tn_ = 0, te_ = 0, talt_ = 0;  // fixed hold / land / rth target
-  float alt_t_ = 0, alt_goal_ = 0;    // ramped altitude target
+  float pn_ = 0, pe_ = 0, palt_ = 0;  // pause point, used only while paused
+  float alt_t_ = 0;                   // ramped altitude target
   float last_alt_ = 0;
 };
 

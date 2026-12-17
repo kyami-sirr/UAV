@@ -80,10 +80,10 @@ bool NavFsm::start(const Mission& m, const GeoRef& home, Vec3 pos, bool pos_vali
 }
 
 void NavFsm::enterWp(int idx) {
-  idx_ = idx; state_ = NavState::ToWp; alt_goal_ = m_.at(idx).alt_m;
+  idx_ = idx; state_ = NavState::ToWp;
 }
 void NavFsm::holdAt(float n, float e, float alt) {
-  tn_ = n; te_ = e; talt_ = alt; alt_goal_ = alt;
+  tn_ = n; te_ = e; talt_ = alt;
 }
 
 void NavFsm::startRth(Vec3 pos) {
@@ -97,8 +97,8 @@ void NavFsm::startLand(Vec3 pos) {
 }
 void NavFsm::pause(Vec3 pos) {
   if (state_ == NavState::Idle || state_ == NavState::Landing || state_ == NavState::Landed || paused_) return;
-  paused_ = true; prev_ = state_;
-  tn_ = pos.x; te_ = pos.y; talt_ = -pos.z;  // hold at the current position and altitude
+  paused_ = true;
+  pn_ = pos.x; pe_ = pos.y; palt_ = -pos.z;  // hold at the current position and altitude
 }
 bool NavFsm::resume() {
   if (!paused_) return false;
@@ -108,7 +108,7 @@ bool NavFsm::resume() {
 bool NavFsm::gotoWp(int idx) {
   bool active = paused_ || state_ == NavState::ToWp || state_ == NavState::Holding || state_ == NavState::HoldForever;
   if (!active || idx < 0 || idx >= m_.count()) return false;
-  paused_ = false; enterWp(idx);
+  paused_ = false; alt_t_ = last_alt_; enterWp(idx);
   return true;
 }
 
@@ -140,7 +140,8 @@ NavCmd NavFsm::update(float dt, Vec3 pos, float alt_up, bool pos_valid, bool lan
   };
 
   if (paused_) {
-    c.target_n = tn_; c.target_e = te_; c.target_alt_up = talt_;
+    c.target_n = pn_; c.target_e = pe_; c.target_alt_up = palt_;
+    dist_ = std::hypot(pn_ - pos.x, pe_ - pos.y);
     return c;
   }
 
@@ -166,6 +167,7 @@ NavCmd NavFsm::update(float dt, Vec3 pos, float alt_up, bool pos_valid, bool lan
       break;
     }
     case NavState::Holding: {
+      dist_ = std::hypot(tn_ - pos.x, te_ - pos.y);
       c.target_n = tn_; c.target_e = te_; c.target_alt_up = ramp(talt_);
       hold_left_ -= dt;
       if (hold_left_ <= 0) {
@@ -175,10 +177,12 @@ NavCmd NavFsm::update(float dt, Vec3 pos, float alt_up, bool pos_valid, bool lan
       break;
     }
     case NavState::HoldForever:
+      dist_ = std::hypot(tn_ - pos.x, te_ - pos.y);
       c.target_n = tn_; c.target_e = te_; c.target_alt_up = ramp(talt_);
       break;
     case NavState::Rth: {
       if (rth_phase_ == 0) {  // climb in place
+        dist_ = std::hypot(tn_ - pos.x, te_ - pos.y);
         c.target_n = tn_; c.target_e = te_; c.target_alt_up = ramp(talt_);
         if (std::fabs(talt_ - alt_up) < 1.5f) rth_phase_ = 1;
       } else {
@@ -193,6 +197,7 @@ NavCmd NavFsm::update(float dt, Vec3 pos, float alt_up, bool pos_valid, bool lan
       break;
     }
     case NavState::Landing:
+      dist_ = std::hypot(tn_ - pos.x, te_ - pos.y);
       if (landed) { state_ = NavState::Landed; c.active = false; break; }
       if (xy_ok_) { c.target_n = tn_; c.target_e = te_; }
       c.hold_xy = xy_ok_;
