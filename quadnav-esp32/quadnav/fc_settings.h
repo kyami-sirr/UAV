@@ -47,6 +47,7 @@ namespace qn {
   X(F, vel_d_lpf_hz, 2, 0.5, 20) \
   X(F, nav_max_bank, 20, 5, 35) \
   X(F, nav_speed, 2.0, 0.3, 8) \
+  X(U8, nav_face_wp, 1, 0, 1) \
   X(F, nav_climb, 1.0, 0.2, 3) \
   X(F, wp_radius, 2.0, 0.5, 10) \
   X(F, wp_max_dist, 500, 10, 2000) \

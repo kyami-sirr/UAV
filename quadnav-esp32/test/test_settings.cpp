@@ -12,7 +12,7 @@ TEST(defaults_match_spec) {
   CHECK_NEAR(s.rx_failsafe_us, 950, 1e-6);
   CHECK_NEAR(s.mag_bias_y, 442.25, 1e-4);
   CHECK(s.looptime_us == 1000);
-  CHECK(settingsCount() == 83);
+  CHECK(settingsCount() == 84);
 }
 
 TEST(set_rejects_unknown_and_out_of_range) {

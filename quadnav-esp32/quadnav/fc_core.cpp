@@ -465,7 +465,7 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
   const float hdg = ahrs_.headingDeg();
   if (sticks && !centred(ch_[3])) { sp_yaw_rate_ = stick(ch_[3]) * s_.max_yaw_rate; hdg_hold_ = hdg; }
   else {
-    if (hdg_cmd) hdg_hold_ = hdg_target;
+    if (hdg_cmd && s_.nav_face_wp) hdg_hold_ = hdg_target;  // 0: keep the heading (rig: yaw steals mixer authority)
     sp_yaw_rate_ = constrainf(wrap180(hdg_hold_ - hdg) * s_.angle_p, -s_.max_yaw_rate, s_.max_yaw_rate);
   }
 

@@ -611,3 +611,27 @@ TEST(no_receiver_althold_holds_altitude) {
   CHECK(r.t().mode == FlightMode::AltHold);
   CHECK(r.t().alt_up > 2.0f);  // a low virtual throttle would have descended and landed
 }
+
+// Largest yaw split |(M1+M3) - (M2+M4)| on a leg 20 m east of home (rig home 0,0).
+static float yawSplitOnLeg(int face) {
+  CoreRig r;
+  r.s.nav_face_wp = (uint8_t)face;
+  r.core.init(r.s);
+  takeoff3(r);
+  r.core.mission().clear();
+  CHECK(r.core.mission().add(Wp{0, 1797, 3, WpAction::Waypoint, 0, 0}));  // ~20 m east
+  char why[64] = "";
+  CHECK(r.core.cmdMissionStart(why, sizeof why));
+  float worst = 0;
+  for (int i = 0; i < 40; i++) {
+    r.run(100);
+    const auto& m = r.out.motor_cmd_us;
+    worst = std::fmax(worst, std::fabs((float)m[0] + m[2] - m[1] - m[3]));
+  }
+  return worst;
+}
+
+TEST(nav_face_wp_off_keeps_heading) {
+  CHECK(yawSplitOnLeg(1) > 100);  // INAV default: yaws to face the waypoint (east, from north)
+  CHECK(yawSplitOnLeg(0) < 20);   // rig: no yaw demand, the mixer keeps its authority for attitude
+}
