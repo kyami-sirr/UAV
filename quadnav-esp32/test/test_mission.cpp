@@ -166,3 +166,18 @@ TEST(deserialize_rejects_bad_lengths) {
   uint16_t c = crc16ccitt(big, 5 + 31 * 21); big[5 + 31 * 21] = c >> 8; big[5 + 31 * 21 + 1] = c & 0xFF;
   CHECK(!r.deserialize(big, 5 + 31 * 21 + 2)); CHECK(r.count() == 0);
 }
+
+TEST(land_wp_cruises_at_altitude_then_descends) {
+  Settings s = defs(); GeoRef g = home(); NavFsm f; f.init(&s); Mission m;
+  m.add(mk(g, 0, 0, 6)); m.add(mk(g, 30, 0, 0, WpAction::Land));  // 'wp land' stores alt 0
+  Vec3 pos{0, 0, -6}; float alt = 6; char why[64];
+  CHECK(f.start(m, g, pos, true, why, sizeof why));
+  NavCmd c{}; float lowest_far = 99;
+  for (int i = 0; i < 20000 && f.state() != NavState::Landing; i++) {
+    fly(f, pos, alt, &c);
+    if (f.wpIndex() == 1 && f.state() == NavState::ToWp && std::hypot(30 - pos.x, pos.y) > s.wp_radius)
+      lowest_far = std::fmin(lowest_far, c.target_alt_up);
+  }
+  CHECK(f.state() == NavState::Landing);  // arrives without first having to reach alt 0
+  CHECK(lowest_far > 5.5f);               // no descent on the way: the leg may cross obstacles
+}

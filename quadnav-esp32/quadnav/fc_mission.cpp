@@ -155,11 +155,15 @@ NavCmd NavFsm::update(float dt, Vec3 pos, float alt_up, bool pos_valid, bool lan
       bool stop = last || w.action == WpAction::Hold || w.action == WpAction::Land;
       float spd = w.speed_mps > 0 ? w.speed_mps : s.nav_speed;
       ff(n, e, spd, stop);
-      c.target_n = n; c.target_e = e; c.target_alt_up = ramp(w.alt_m);
+      // Land: cruise at the altitude already held and descend only once over the point (the leg may
+      // cross obstacles); 'wp land' has no altitude of its own.
+      const bool land = w.action == WpAction::Land;
+      const float goal = land ? alt_t_ : w.alt_m;
+      c.target_n = n; c.target_e = e; c.target_alt_up = ramp(goal);
       if (dist_ > 3.f) { c.heading_deg = wrap360(std::atan2(e - pos.y, n - pos.x) * RAD2DEG); c.heading_valid = true; }
-      bool strict = w.action == WpAction::Hold || w.action == WpAction::Land;
+      bool strict = w.action == WpAction::Hold;
       if (dist_ < s.wp_radius && (!strict || std::fabs(w.alt_m - alt_up) < 1.5f)) {
-        holdAt(n, e, w.alt_m);
+        holdAt(n, e, goal);
         if (w.action == WpAction::Land) { state_ = NavState::Landing; xy_ok_ = true; }
         else if (w.action == WpAction::Rth) startRth(pos);
         else if (w.action == WpAction::Hold) { state_ = NavState::Holding; hold_left_ = w.param; }
