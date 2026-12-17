@@ -594,3 +594,20 @@ TEST(mix_pitch_flip_reverses_pitch_correction) {
   CHECK(normal < -20);  // nose up -> rear motors up to push the nose down
   CHECK(flipped > 20);  // M2/M3 are the real front: the correction moves to the other pair
 }
+
+TEST(no_receiver_althold_holds_altitude) {
+  CoreRig r;
+  r.s.rx_enable = 0;
+  r.core.init(r.s);
+  r.in.rc.frame_age_ms = 0xFFFFFFFFu;
+  r.calibrate();
+  char why[64] = "";
+  CHECK(r.core.cmdArm(why, sizeof why));
+  CHECK(r.core.cmdTakeoff(3, why, sizeof why));
+  r.run(8000);
+  CHECK(r.core.cmdMode(FlightMode::AltHold, why, sizeof why));
+  r.run(20000);
+  CHECK(r.core.isArmed());
+  CHECK(r.t().mode == FlightMode::AltHold);
+  CHECK(r.t().alt_up > 2.0f);  // a low virtual throttle would have descended and landed
+}

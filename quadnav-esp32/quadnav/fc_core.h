@@ -172,6 +172,7 @@ class FlightCore {
   // RC
   uint16_t ch_[8] = {1500, 1500, 1000, 1500, 1000, 1000, 1500, 1500};
   bool rc_ok_ = false;
+  bool virt_rc_ = false;  // rx_enable 0 on the rig: ch_ is the still virtual RC
   uint16_t ref_[4] = {1500, 1500, 1000, 1500};  // takeover stick reference
   bool ref_valid_ = false;
   float arm_gesture_s_ = 0, disarm_gesture_s_ = 0;

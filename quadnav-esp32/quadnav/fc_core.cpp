@@ -115,11 +115,15 @@ void FlightCore::step(const CoreInputs& in, CoreOutputs* out) {
   }
   const float dt = (float)dt_us * 1e-6f;  // every consumer clamps dt itself
 
-  if (!s_.rx_enable && s_.rig_mode) {
+  virt_rc_ = !s_.rx_enable && s_.rig_mode;
+  if (virt_rc_) {
     // No receiver, rig only (v36 "R3 tanpa remot"): a still virtual RC -- throttle low, Angle, laptop
     // permission on -- so the laptop owns the drone. There is no RC failsafe: stop it with kill.
+    // Throttle: low to arm and in Angle; centred once armed in a hold mode, where centre means "hold"
+    // (low would be a descent command that lands the drone).
     for (int i = 0; i < 8; i++) ch_[i] = 1500;
-    ch_[2] = 1000; ch_[4] = 1000; ch_[5] = 2000;
+    ch_[2] = (armed_ && mode_ != FlightMode::Angle) ? 1500 : 1000;
+    ch_[4] = 1000; ch_[5] = 2000;
     rc_ok_ = true;
   } else {
     for (int i = 0; i < 8; i++) ch_[i] = in.rc.ch[i];
@@ -370,7 +374,7 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
     if (ch_[4] < 1300) base_mode_ = FlightMode::Angle;
     else if (ch_[4] <= 1700) base_mode_ = FlightMode::AltHold;
     else base_mode_ = FlightMode::PosHold;
-    if (!ref_valid_) { for (int i = 0; i < 4; i++) ref_[i] = ch_[i]; ref_valid_ = true; }
+    if (!ref_valid_ || virt_rc_) { for (int i = 0; i < 4; i++) ref_[i] = ch_[i]; ref_valid_ = true; }  // virtual RC: no pilot to take over
 
     // takeover
     const bool ch6_off = ch_[5] <= 1500;
