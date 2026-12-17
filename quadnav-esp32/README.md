@@ -67,6 +67,10 @@ Kalau tidak memakai remote, ketik `set rx_enable 0` lalu `save`. Firmware memaka
 - Membuka port Serial me-reset ESP32. Waypoint yang belum `mission save` ikut hilang; simpan dulu, lalu `mission load` setelah port dibuka.
 - Uji tanpa baling-baling hanya membuktikan alur perintah dan arah motor. Drone tidak bisa miring, jadi posisi virtual tidak bergerak ke waypoint dan I-term rate menumpuk (motor timpang, wajar). Untuk uji alur tanpa baling-baling: `set rate_rp_i 0` dan `set rate_y_i 0` tanpa `save`.
 
+### UI sederhana (tanpa Arduino IDE)
+
+`python3 tools/quadnav_ui.py`: pilih port, klik Hubungkan, tunggu "siap". Ada tombol untuk perintah umum, telemetri live, kolom perintah bebas, dan KILL (atau tombol Spasi). Tutup Arduino IDE / Betaflight dulu.
+
 ### Hasil uji di rig F450 ini (17 Des 2026, tanpa remote, power supply 12 V)
 
 Nilai ini dipakai dan disimpan di drone (`save`). Gain bawaan lebih kaku dan berosilasi di rig.
