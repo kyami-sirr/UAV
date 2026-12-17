@@ -185,7 +185,8 @@ void FlightCore::sensors(const CoreInputs& in, float dt) {
     gps_ = in.gps;
     if (gps_.valid_fix && gps_.fix_type >= 3 && gps_.num_sv >= s_.gps_min_sats && gps_.hacc_m <= s_.max_eph) {
       gps_good_ms_ = now_ms; gps_good_seen_ = true;
-      if (!rig && armed_ && !est_.homeSet()) { est_.setHomeXY(gps_.lat_e7, gps_.lon_e7); event("HOME DISET"); }
+      gps_good_lat_ = gps_.lat_e7; gps_good_lon_ = gps_.lon_e7;
+      if (!rig && armed_ && !est_.homeSet()) { est_.setHomeXY(gps_good_lat_, gps_good_lon_); event("HOME DISET"); }
     }
     if (!rig) est_.correctGps(gps_, now_ms);
   }
@@ -225,7 +226,7 @@ void FlightCore::doArm() {
   const uint32_t now_ms = (uint32_t)(clock_us_ / 1000);
   const bool fix = gps_good_seen_ && now_ms - gps_good_ms_ < 1500;  // fresh, not a stale valid_fix
   int32_t lat = s_.rig_home_lat_e7, lon = s_.rig_home_lon_e7;
-  if (fix) { lat = gps_.lat_e7; lon = gps_.lon_e7; }
+  if (fix) { lat = gps_good_lat_; lon = gps_good_lon_; }  // cached: a later degraded epoch may hold 0/0
   est_.init(s_);
   if (rig) {
     GeoRef h;
@@ -306,7 +307,8 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
 
   // landing detector: a commanded descent that no longer moves, throttle below hover
   const bool auto_landing = auto_ == Auto::Nav && (nav_.state() == NavState::Landing || nav_.state() == NavState::Landed);
-  const bool descend_cmd = auto_landing || (alt_on_ && alt_.targetVz() < -0.2f) ||
+  // pilot-commanded descent only: a target-alt hold slightly above target is not a landing
+  const bool descend_cmd = auto_landing || (alt_on_ && alt_rate_ && !takeover_hold_ && alt_.targetVz() < -0.2f) ||
                            (mode_ == FlightMode::Angle && rc_ok_ && ch_[2] < 1050);
   landed_s_ = (flying_ && descend_cmd && std::fabs(vz) < 0.25f && thr_ < hover) ? landed_s_ + dt : 0;
   if (auto_landing && landed_s_ >= 3.f) { disarm(DisarmReason::Landed); return; }

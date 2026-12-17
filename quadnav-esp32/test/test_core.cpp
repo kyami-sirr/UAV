@@ -366,3 +366,37 @@ TEST(pilot_landing_unlatches_flying) {
   CHECK(!r.core.isArmed());
   CHECK(r.t().last_disarm == DisarmReason::Stick);
 }
+
+TEST(home_uses_last_good_fix_not_latest_epoch) {
+  CoreRig r(0);
+  r.calibrate();
+  r.gpsFix(true);  // good fix at the default lat/lon
+  r.run(20);
+  r.gpsFix(false);
+  r.in.gps_new = true;  // one degraded epoch at 0/0 arrives after it
+  r.run(1);
+  r.in.gps_new = false;
+  CHECK(r.arm());
+  r.run(5);
+  CHECK(r.t().home_set);
+  r.gpsFix(true);
+  r.run(50);
+  CHECK_NEAR(r.t().pos.x, 0, 1.0);  // home == the good fix, not 0/0
+  CHECK_NEAR(r.t().pos.y, 0, 1.0);
+}
+
+TEST(hold_above_target_low_down_is_not_landing) {
+  CoreRig r(0);
+  takeoffN(r, 3);
+  r.baroAlt(0.f);
+  r.run(2000);
+  r.ch(1, 1700);  // takeover hold, CH3 resting at 1000; target = current altitude
+  r.run(100);
+  CHECK(r.t().mode == FlightMode::AltHold);
+  r.core.settings().hover_thr_us = 2400;  // every throttle reads below hover (threshold only)
+  r.baroAlt(0.45f);  // ~0.45 m above the hold target, still under the 0.5 m latch
+  bool always = true;
+  for (int i = 0; i < 3000; i++) { r.run(1); always &= r.t().flying; }
+  CHECK(always);
+  CHECK(r.core.isArmed());
+}

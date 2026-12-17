@@ -151,6 +151,7 @@ class FlightCore {
   GpsSolution gps_{};
   uint32_t gps_good_ms_ = 0;  // last good 3D fix (core clock)
   bool gps_good_seen_ = false;
+  int32_t gps_good_lat_ = 0, gps_good_lon_ = 0;
   CalibState calib_ = CalibState::None;
 
   // timing
