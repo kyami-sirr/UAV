@@ -210,13 +210,15 @@ Arduino IDE hanya mengompilasi berkas di folder sketch, jadi inti tinggal di `qu
 - PID kecepatan (P 2,0, I 0,15, D 1,0 pada pengukuran dengan LPF 2 Hz) → percepatan.
 - Percepatan → sudut atan(a/g), diputar dengan heading, dibatasi `nav_max_bank` (default **20°**, lebih ketat dari 35° di INAV).
 
-**Mode terbang**, dipilih oleh saklar RC CH5 dan perintah:
+**Mode terbang**, dipilih oleh saklar RC CH5 (3 posisi) dan perintah:
 - ANGLE: stik → sudut, throttle manual.
 - ALTHOLD: + kunci ketinggian; stik throttle di tengah berarti tahan.
 - POSHOLD: + kunci posisi.
 - AUTO: misi, RTH, atau LAND dari laptop.
 
-Stik roll/pitch yang digerakkan saat POSHOLD atau AUTO langsung mengambil alih. Di AUTO, ini menghentikan misi dan drone jatuh ke POSHOLD atau ANGLE sesuai CH5.
+Stik roll/pitch yang digerakkan saat POSHOLD atau AUTO langsung mengambil alih. Di AUTO, stik throttle yang keluar dari pita tengah (1450–1550 µs) juga dihitung pengambilalihan, begitu pula CH6 dimatikan. Pengambilalihan menghentikan misi.
+
+**Aturan pengambilalihan:** setelah diambil alih, ketinggian tetap ditahan (ALTHOLD, atau POSHOLD bila stik roll/pitch netral) **apa pun posisi CH5**, sampai stik throttle melewati pita tengah. Baru setelah itu mode CH5 berlaku. Ini mencegah drone jatuh bila pilot membiarkan stik throttle di bawah selama drone terbang dari laptop. `takeoff` dan AUTO boleh dijalankan dari posisi CH5 mana pun.
 
 ### Misi waypoint (mengikuti bab 08)
 
@@ -241,7 +243,7 @@ Stik roll/pitch yang digerakkan saat POSHOLD atau AUTO langsung mengambil alih. 
 - armed dan sedang terbang;
 - GPS 3D dengan ≥ 6 satelit dan EPH < 3 m;
 - home sudah ada dan kompas sehat;
-- saklar izin laptop RC CH7 ON.
+- saklar izin laptop RC CH6 ON.
 
 **Selama misi:**
 - `mission pause` (hold), `mission resume`, `mission goto <n>`, `rth`, `land`.
@@ -259,7 +261,7 @@ status [loop|gps|imu|nav]    ringkasan keadaan
 tele <hz>|off                aliran telemetri CSV (maks 20 Hz lewat ESP-NOW, 50 Hz lewat USB)
 arm | disarm | kill          kill = motor mati segera dari mode apa pun
 takeoff <m>                  naik ke ketinggian lalu POSHOLD
-mode angle|althold|poshold   (hanya bila CH7 izin ON)
+mode angle|althold|poshold   (hanya bila CH6 izin ON)
 wp add <lat> <lon> <alt>     WAYPOINT          wp hold <lat> <lon> <alt> <detik>
 wp land <lat> <lon>          wp rth            wp list | wp del <n> | wp clear
 wp here [alt]                titik di posisi drone sekarang
@@ -272,15 +274,24 @@ motor test <1-4|all> <us> <detik>   (hanya disarm, maks 1300 us, maks 5 s; perin
 
 ### Keselamatan dan failsafe
 
+- **Saklar RC (FS-i6 6 kanal, diputuskan pemilik):**
+  - CH5 (3 posisi): ANGLE / ALTHOLD / POSHOLD.
+  - CH6: **izin laptop**. ON berarti laptop boleh arm, takeoff, mengganti mode, dan menjalankan misi. OFF berarti kendali langsung kembali ke pilot: misi berhenti dan aturan pengambilalihan berlaku. **CH6 OFF tidak mematikan motor.**
+  - Motor dimatikan lewat `kill` dari laptop, tombol BOOT master, gestur stik disarm (throttle bawah + yaw kiri), atau disarm otomatis.
 - **Syarat arm:**
   - RC sah dan stik throttle di bawah;
   - kalibrasi selesai dan sikap < 25°;
   - tidak ada error sensor;
   - baterai > ambang.
   
-  Arm bisa lewat gestur stik (seperti v36) atau perintah `arm`, yang hanya diterima bila CH7 izin ON. Throttle dari laptop baru berlaku setelah `takeoff`.
+  Arm bisa lewat gestur stik (seperti v36) atau perintah `arm`, yang hanya diterima bila CH6 izin ON. Throttle dari laptop baru berlaku setelah `takeoff`.
 - **Disarm:** gestur stik, `disarm`, `kill`, tombol BOOT master, sudut > 60° (bukan rig) atau `max_tilt_disarm`, dan mendarat terdeteksi.
-- **Kehilangan RC** (> 0,5 s tanpa bingkai PPM utuh):
+- **Deteksi RC hilang**, dari mana pun yang lebih dulu terjadi:
+  - (a) > 0,5 s tanpa bingkai PPM utuh;
+  - (b) **nilai failsafe penerima**. FS-iA6B yang diberi nilai failsafe terus mengirim bingkai sah, jadi firmware menganggap RC hilang bila CH3 < `rx_failsafe_us` (default 950 µs, mirip `rx_min_usec` INAV).
+  
+  README memandu pemilik mengatur failsafe penerima: CH3 di bawah jangkauan stik normal (≈ 900 µs, dengan endpoint throttle diperpanjang) dan CH6 = OFF. Uji meja wajib: matikan pemancar, firmware harus melapor `RC LOST`.
+- **Kehilangan RC:**
   - bila GPS dan home sah: RTH lalu mendarat;
   - bila tidak: mendarat di tempat dengan laju turun terkontrol;
   - bila belum terbang: disarm.
@@ -320,12 +331,14 @@ motor test <1-4|all> <us> <detik>   (hanya disarm, maks 1300 us, maks 5 s; perin
 ## Yang diputuskan pemilik
 
 - Pendekatan 1: tulis ulang dengan arsitektur INAV, di folder baru.
+- Remote 6 kanal: CH5 untuk mode 3 posisi, CH6 untuk izin laptop. CH6 OFF mengembalikan kendali ke pilot, bukan mematikan motor.
 - Perintah diketik di Serial Monitor Arduino IDE dari laptop.
 
 ## Diputuskan perancang (bisa dikoreksi pemilik)
 
 - Jalur perintah lewat ESP32 master (ESP-NOW) untuk terbang, dan USB langsung untuk uji meja. Remote FS-i6 tetap wajib sebagai kill switch dan pengambil alih.
-- Saklar RC: CH5 untuk mode (ANGLE/ALTHOLD/POSHOLD), CH7 untuk izin laptop/AUTO, CH6 cadangan.
+- RC dianggap hilang lewat timeout bingkai ATAU CH3 < 950 µs (failsafe penerima).
+- Aturan pengambilalihan: ketinggian ditahan sampai stik throttle melewati tengah.
 - GPS diganti ke UBX NAV-PVT, ESC ke 400 Hz, DLPF ke 184 Hz, loop 1 kHz.
 - Nama folder `quadnav-esp32/`.
 - Default konservatif: `nav_max_bank` 20°, `wp_radius` 2 m, `nav_speed` 2 m/s.
