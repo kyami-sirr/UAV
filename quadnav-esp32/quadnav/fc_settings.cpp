@@ -103,7 +103,7 @@ bool settingGet(const Settings& s, const char* name, char* out, int outlen) {
 }
 
 bool settingIsArmedLocked(const char* name) {
-  static const char* const kExact[] = {"rig_mode", "looptime_us", "esc_rate_hz", "rig_pwm_max", "rig_pwm_offset",
+  static const char* const kExact[] = {"rig_mode", "rx_enable", "looptime_us", "esc_rate_hz", "rig_pwm_max", "rig_pwm_offset",
                                        "rig_tilt_max", "max_tilt_disarm"};
   static const char* const kPrefix[] = {"acc_off_", "gyro_off_", "mag_bias_", "mag_scale_", "mag_dev_"};
   for (const char* n : kExact) if (std::strcmp(name, n) == 0) return true;

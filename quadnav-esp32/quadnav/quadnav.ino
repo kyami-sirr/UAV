@@ -134,6 +134,9 @@ void setup() {
                   boot_settings.rig_pwm_max);
   else
     Serial.println("MODE TERBANG BEBAS (rig_mode 0) - lepas baling-baling saat uji di meja!");
+  if (!boot_settings.rx_enable)
+    Serial.println(boot_settings.rig_mode ? "TANPA REMOTE (rx_enable 0): laptop memegang kendali penuh, tanpa failsafe RC. Hentikan dengan: kill"
+                                          : "ERR rx_enable 0 hanya berlaku di rig: tanpa remote, arm ditolak");
   Serial.println("Serial Monitor: 115200 baud, line ending \"Newline\". Ketik help.");
   if (!motors_ok) Serial.println("ERR output motor (LEDC) gagal dipasang - ESC tidak mendapat sinyal!");
   Serial.println(loaded ? "Setting dimuat dari flash." : "Setting default dipakai (belum ada yang tersimpan).");

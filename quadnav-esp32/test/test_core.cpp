@@ -544,3 +544,31 @@ TEST(rig_mode_ignores_compass_and_baro_gates) {
   CHECK(r.t().mode == FlightMode::PosHold);
   CHECK(!r.eventSeen("BARO HILANG") && !r.eventSeen("KOMPAS HILANG"));
 }
+
+TEST(no_receiver_rig_mode_laptop_flies_alone) {
+  CoreRig r;
+  r.s.rx_enable = 0;
+  r.core.init(r.s);
+  r.in.rc.frame_age_ms = 0xFFFFFFFFu;  // no receiver frames at all
+  r.in.rc.ch[2] = 1500;                // a floating PPM pin must be ignored, not read as throttle
+  r.calibrate();
+  char why[64] = "";
+  CHECK(r.core.cmdArm(why, sizeof why));
+  CHECK(r.core.cmdTakeoff(3, why, sizeof why));
+  r.run(3000);
+  CHECK(r.core.isArmed());
+  CHECK(!r.eventSeen("RC HILANG") && !r.eventSeen("AMBIL ALIH"));
+  CHECK(r.core.cmdKill());
+  CHECK(!r.core.isArmed());
+}
+
+TEST(no_receiver_refused_outside_rig) {
+  CoreRig r(0);
+  r.s.rx_enable = 0;
+  r.core.init(r.s);
+  r.in.rc.frame_age_ms = 0xFFFFFFFFu;
+  r.calibrate();
+  char why[64] = "";
+  CHECK(!r.core.cmdArm(why, sizeof why));
+  CHECK(std::strstr(why, "RC") != nullptr);
+}

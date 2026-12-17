@@ -115,8 +115,16 @@ void FlightCore::step(const CoreInputs& in, CoreOutputs* out) {
   }
   const float dt = (float)dt_us * 1e-6f;  // every consumer clamps dt itself
 
-  for (int i = 0; i < 8; i++) ch_[i] = in.rc.ch[i];
-  rc_ok_ = in.rc.frame_age_ms <= (uint32_t)s_.rc_timeout_ms && in.rc.ch[2] >= s_.rx_failsafe_us;
+  if (!s_.rx_enable && s_.rig_mode) {
+    // No receiver, rig only (v36 "R3 tanpa remot"): a still virtual RC -- throttle low, Angle, laptop
+    // permission on -- so the laptop owns the drone. There is no RC failsafe: stop it with kill.
+    for (int i = 0; i < 8; i++) ch_[i] = 1500;
+    ch_[2] = 1000; ch_[4] = 1000; ch_[5] = 2000;
+    rc_ok_ = true;
+  } else {
+    for (int i = 0; i < 8; i++) ch_[i] = in.rc.ch[i];
+    rc_ok_ = s_.rx_enable && in.rc.frame_age_ms <= (uint32_t)s_.rc_timeout_ms && in.rc.ch[2] >= s_.rx_failsafe_us;
+  }
 
   sensors(in, dt);
   if (in.now_us - nav_us_ >= kNavPeriodUs) {

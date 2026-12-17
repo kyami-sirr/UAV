@@ -58,6 +58,15 @@ arduino-cli compile --fqbn esp32:esp32:esp32 quadnav
 
 Saat boot, banner menampilkan `RIG MODE AKTIF` atau `MODE TERBANG BEBAS`. Kalibrasi accelerometer lama dari v36 diimpor otomatis (jika ada di flash); ketik `save` untuk menyimpannya.
 
+## 3b. Tanpa remote (hanya di rig)
+
+Kalau tidak memakai remote, ketik `set rx_enable 0` lalu `save`. Firmware memakai RC virtual yang diam (throttle bawah, mode Angle, izin laptop ON), jadi `arm`, `takeoff`, `mission start` dan `motor test` bisa langsung dari Serial Monitor. Banner boot menulis `TANPA REMOTE`.
+
+- Hanya berlaku saat `rig_mode 1`. Dengan `rig_mode 0` (terbang bebas) firmware menolak arm tanpa remote.
+- Tidak ada failsafe RC: satu-satunya penghenti adalah `kill` dari laptop (atau cabut daya). Kabel USB harus tetap terhubung.
+- Membuka port Serial me-reset ESP32. Waypoint yang belum `mission save` ikut hilang; simpan dulu, lalu `mission load` setelah port dibuka.
+- Uji tanpa baling-baling hanya membuktikan alur perintah dan arah motor. Drone tidak bisa miring, jadi posisi virtual tidak bergerak ke waypoint dan I-term rate menumpuk (motor timpang, wajar). Untuk uji alur tanpa baling-baling: `set rate_rp_i 0` dan `set rate_y_i 0` tanpa `save`.
+
 ## 4. Atur failsafe penerima FS-iA6B
 
 Penerima tetap mengirim frame PPM yang valid setelah remote dimatikan, dengan nilai failsafe. Firmware mengenalinya sebagai RC hilang jika tidak ada frame selama `rc_timeout_ms` atau **CH3 < 950 us** (`rx_failsafe_us`). CH6 OFF bukan tanda RC hilang: CH6 OFF hanya berarti pilot mengambil alih dari laptop. Failsafe CH6 OFF dipasang supaya laptop tidak memegang kendali saat RC hilang. Maka:
@@ -223,6 +232,7 @@ Nilai default (output `dump`; ketik `dump` untuk daftar lengkap termasuk kalibra
 | `rth_alt` | 10 | m |
 | `gps_min_sats` / `max_eph` | 6 / 3 | |
 | `rx_failsafe_us` / `rc_timeout_ms` | 950 / 500 | |
+| `rx_enable` | 1 | 0 = tanpa remote, hanya di rig (lihat 3b) |
 | `bat_scale` | 1 | baru = sekarang x (multimeter / status), lihat 6(a) |
 | `bat_warn_v` / `bat_crit_v` | 10.5 / 9.9 | V; semua pengaman baterai mati jika tegangan terbaca < 3 V |
 | `rig_home_lat_e7` / `rig_home_lon_e7` | 0 / 0 | home rig tanpa fix GPS, lihat 6(c) |

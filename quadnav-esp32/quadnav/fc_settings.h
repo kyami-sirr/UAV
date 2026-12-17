@@ -59,6 +59,7 @@ namespace qn {
   X(F, gps_min_sats, 6, 4, 12) \
   X(F, max_eph, 3.0, 0.5, 20) \
   X(F, rx_failsafe_us, 950, 800, 1000) \
+  X(U8, rx_enable, 1, 0, 1) \
   X(F, rc_timeout_ms, 500, 100, 2000) \
   X(F, bat_scale, 1.0, 0.5, 1.5) \
   X(F, bat_warn_v, 10.5, 6, 13) \
