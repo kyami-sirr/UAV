@@ -1,3 +1,5 @@
+#include <driver/ledc.h>
+#include <soc/ledc_struct.h>
 #include "hal_io.h"
 #include <Arduino.h>
 #include <Preferences.h>
@@ -70,7 +72,7 @@ static uint16_t motor_last[4] = {1000, 1000, 1000, 1000};
 bool motorsInit(uint16_t esc_rate_hz) {
   motor_rate = esc_rate_hz;
   bool ok = true;
-  for (int i = 0; i < 4; i++) ok &= ledcAttach(PIN_MOTOR[i], motor_rate, MOTOR_BITS);
+  for (int i = 0; i < 4; i++) ok &= ledcAttachChannel(PIN_MOTOR[i], motor_rate, MOTOR_BITS, i);  // channel i: motorsWrite writes it directly
   motorsWrite(motor_last);
   return ok;
 }
@@ -86,7 +88,10 @@ void motorsWrite(const uint16_t us[4]) {
   for (int i = 0; i < 4; i++) {
     motor_last[i] = us[i];
     uint32_t u = us[i] > 2000 ? 2000 : us[i];
-    ledcWrite(PIN_MOTOR[i], (uint32_t)((uint64_t)u * motor_rate * (1u << MOTOR_BITS) / 1000000u));
+    // ledcWrite -> ledc_update_duty blocks ~1 ms per channel on core 3.x (loop ran at 5 ms).
+    // v36 path: set the duty, then latch it with duty_start; takes effect at the next PWM period.
+    ledc_set_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)i, (uint32_t)((uint64_t)u * motor_rate * (1u << MOTOR_BITS) / 1000000u));
+    LEDC.channel_group[0].channel[i].conf1.duty_start = 1;
   }
 }
 

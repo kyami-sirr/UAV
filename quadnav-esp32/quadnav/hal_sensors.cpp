@@ -35,10 +35,17 @@ void i2cBegin() {
 uint8_t mpuWhoAmI() { return who_am_i; }
 
 bool mpuInit() {
+  delay(250);  // sensor power-up, as v36
   if (!rd(MPU, 0x75, &who_am_i, 1)) { i2c_err.imu++; return false; }
-  bool ok = wr(MPU, 0x6B, 0x00);  // PWR_MGMT_1: wake
+  // The MPU keeps its registers across an ESP32 reset (USB powers both). Firmware that ran the
+  // AK8963 through the MPU's own I2C master (USER_CTRL.I2C_MST_EN) hides 0x0C until a chip reset.
+  bool ok = wr(MPU, 0x6B, 0x80);  // PWR_MGMT_1: device reset
+  delay(100);
+  ok &= wr(MPU, 0x6B, 0x00);  // wake
   delay(10);
+  ok &= wr(MPU, 0x6A, 0x00);  // USER_CTRL: I2C master off, so bypass can reach the AK8963
   ok &= wr(MPU, 0x37, 0x02);  // INT_PIN_CFG: I2C bypass to the AK8963
+  delay(10);
   ok &= wr(MPU, 0x19, 0x00);  // SMPLRT_DIV 0: 1 kHz
   ok &= wr(MPU, 0x1A, 0x01);  // CONFIG: gyro DLPF 184 Hz
   ok &= wr(MPU, 0x1B, 0x08);  // GYRO_CONFIG: +-500 dps
