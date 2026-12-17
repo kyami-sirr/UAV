@@ -67,6 +67,21 @@ Kalau tidak memakai remote, ketik `set rx_enable 0` lalu `save`. Firmware memaka
 - Membuka port Serial me-reset ESP32. Waypoint yang belum `mission save` ikut hilang; simpan dulu, lalu `mission load` setelah port dibuka.
 - Uji tanpa baling-baling hanya membuktikan alur perintah dan arah motor. Drone tidak bisa miring, jadi posisi virtual tidak bergerak ke waypoint dan I-term rate menumpuk (motor timpang, wajar). Untuk uji alur tanpa baling-baling: `set rate_rp_i 0` dan `set rate_y_i 0` tanpa `save`.
 
+### Hasil uji di rig F450 ini (17 Des 2026, tanpa remote, power supply 12 V)
+
+Nilai ini dipakai dan disimpan di drone (`save`). Gain bawaan lebih kaku dan berosilasi di rig.
+
+| Setting | Nilai rig | Catatan |
+|---|---|---|
+| `angle_p` / `rate_rp_p` / `rate_rp_i` / `rate_rp_d` | 3 / 2 / 3 / 0.03 | AltHold: roll/pitch rms ~0,7 derajat. Satu langkah lebih kaku (4 / 2.5 / 4 / 0.04) berosilasi ~13 derajat |
+| `nav_max_bank` / `nav_speed` | 12 / 1 | |
+| `nav_face_wp` | 0 | drone tidak berputar ke arah waypoint |
+| `mix_pitch_flip` | 0 | dicek: tiap motor sendiri di 1300 us memiringkan drone ke arah yang benar |
+
+Misi uji (WP 10 m utara, hold 5 s di WP 10 m timur laut, land di home): ketinggian leg ~2,9 m, roll/pitch maks ~10 derajat (rms ~2,2), mendarat 0,1 m dari home, disarm otomatis.
+
+GPS di dalam ruangan: `sat 0, fix 0, hacc 4294967.5 m` itu normal (nilai u-blox saat belum ada satelit); modul tetap mengirim NAV-PVT 5 Hz. Di rig posisi memakai `rig_home_lat_e7/lon_e7`.
+
 ## 4. Atur failsafe penerima FS-iA6B
 
 Penerima tetap mengirim frame PPM yang valid setelah remote dimatikan, dengan nilai failsafe. Firmware mengenalinya sebagai RC hilang jika tidak ada frame selama `rc_timeout_ms` atau **CH3 < 950 us** (`rx_failsafe_us`). CH6 OFF bukan tanda RC hilang: CH6 OFF hanya berarti pilot mengambil alih dari laptop. Failsafe CH6 OFF dipasang supaya laptop tidak memegang kendali saat RC hilang. Maka:
