@@ -45,7 +45,10 @@ TEST(static_converges) {
 
 TEST(tracks_constant_velocity) {
   PosEstimator est; setup(&est); uint32_t ms = 0;
-  auto north = [](float t) { return 2.f * t; };
+  // Static 1 s so the first fix snaps, then a velocity step to 2 m/s north (acc = 0) that the corrections must converge on.
+  auto north = [](float t) { return t < 1.f ? 0.f : 2.f * (t - 1.f); };
+  run(&est, &ms, 1.f, Vec3{0, 0, 0}, north, 0.f, 0);
+  CHECK(est.xyValid());
   run(&est, &ms, 10.f, Vec3{0, 0, 0}, north, 2.f, 0);
   CHECK_NEAR(est.vel().x, 2.0, 0.1);
   CHECK_NEAR(est.pos().x, north(ms * 1e-3f), 0.5);
@@ -69,6 +72,19 @@ TEST(invalid_after_gps_timeout) {
   run(&est, &ms, 0.11f, Vec3{0, 0, 0}, zero, 0, 0, false);
   CHECK(!est.xyValid());
   CHECK(est.zValid());
+}
+
+TEST(xy_invalid_after_gps_degrades) {
+  PosEstimator est; setup(&est);
+  uint32_t ms = 0;
+  for (; ms <= 2000; ms += 200) { est.correctGps(gpsAt(est.home(), 0, 0, 0, 0), ms); est.update(ms); }
+  const uint32_t last_good = ms - 200;
+  CHECK(est.xyValid());
+  GpsSolution bad = gpsAt(est.home(), 0, 0, 0, 0);
+  bad.num_sv = 5;  // below gps_min_sats (6)
+  for (; ms < last_good + 1500; ms += 100) { est.correctGps(bad, ms); est.update(ms); CHECK(est.xyValid()); }
+  est.correctGps(bad, last_good + 1510); est.update(last_good + 1510);
+  CHECK(!est.xyValid());
 }
 
 TEST(xy_invalid_with_poor_gps) {
@@ -123,6 +139,7 @@ TEST(baro_altitude_tracks) {
   run(&est, &ms, 1.f, Vec3{0, 0, 0}, zero, 0, 0);
   run(&est, &ms, 10.f, Vec3{0, 0, 0}, zero, 0, 5.f);
   CHECK_NEAR(est.altUp(), 5.0, 0.3);
+  CHECK_NEAR(est.pos().z, -5.0, 0.3);  // NED: up is negative z
 }
 
 TEST(eph_grows_without_gps) {
