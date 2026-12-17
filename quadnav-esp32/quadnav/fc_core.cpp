@@ -38,6 +38,12 @@ const char* reasonText(DisarmReason r) {
 }
 }  // namespace
 
+bool FlightCore::hereLatLon(int32_t* lat_e7, int32_t* lon_e7) const {
+  if (!est_.xyValid() || !est_.homeSet()) return false;
+  geoFromNE(est_.home(), est_.pos().x, est_.pos().y, lat_e7, lon_e7);
+  return true;
+}
+
 uint16_t rigPwm(float cmd, const Settings& s) {
   if (!std::isfinite(cmd)) return 1000;
   float p = std::fmin(cmd - s.rig_pwm_offset, s.rig_pwm_max);

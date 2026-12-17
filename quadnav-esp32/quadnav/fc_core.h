@@ -91,6 +91,8 @@ class FlightCore {
   Mission& mission() { return mission_; }
   const Telemetry& telem() const { return tm_; }
   bool isArmed() const { return armed_; }
+  // Estimated position as lat/lon e7; false unless xy and home are valid (used by 'wp here').
+  bool hereLatLon(int32_t* lat_e7, int32_t* lon_e7) const;
 
   bool cmdArm(char* why, int len);
   bool cmdDisarm(char* why = nullptr, int len = 0);
