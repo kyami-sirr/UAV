@@ -8,6 +8,10 @@
 #include <sys/stat.h>
 #include "plant.h"
 
+#ifndef OUT_DIR
+#define OUT_DIR "out"  // the Makefile passes test/out as an absolute path
+#endif
+
 using namespace qn;
 using sim::Plant;
 using sim::PlantMode;
@@ -23,6 +27,7 @@ struct Sim {
   uint32_t t_us = 0;
   int stall_period_ms = 0, stall_ms = 0;  // S7: loop stall injection
   uint16_t max_phys = 0;
+  long armed_ticks = 0, clipped_ticks = 0;  // rig: armed steps with a command above the physical cap
   FILE* csv = nullptr;
   std::function<void()> probe;  // per-tick metric hook
 
@@ -39,9 +44,9 @@ struct Sim {
     rc.ch[5] = 2000;  // CH6 laptop permission ON
     rc.frame_age_ms = 5;
     for (auto& m : out.motor_us) m = 1000;
-    mkdir("out", 0755);
-    char path[128];
-    std::snprintf(path, sizeof path, "out/%s.csv", name);
+    mkdir(OUT_DIR, 0755);
+    char path[512];
+    std::snprintf(path, sizeof path, "%s/%s.csv", OUT_DIR, name);
     csv = std::fopen(path, "w");
     if (csv)
       std::fprintf(csv, "t,armed,mode,nav,wp,true_n,true_e,true_alt,est_n,est_e,est_alt,target_alt,true_roll,"
@@ -67,6 +72,12 @@ struct Sim {
     CoreInputs in = plant.sensors(t_us, rc);
     core.step(in, &out);
     for (auto m : out.motor_us) if (m > max_phys) max_phys = m;
+    if (s.rig_mode && tm().armed) {
+      armed_ticks++;
+      bool clip = false;
+      for (auto c : out.motor_cmd_us) clip |= c > s.rig_pwm_max + s.rig_pwm_offset;
+      clipped_ticks += clip;
+    }
     plantMs();
     if (probe) probe();
     if (csv && t_us / 1000 % 20 == 0) log();
@@ -160,7 +171,9 @@ void squareMission(const char* name, Vec3 wind, bool rc_lost) {
     if (m.tm().armed) tilt = std::fmax(tilt, m.plant.tiltDeg());
     if (m.tm().nav_state == NavState::Holding) hold_s += 0.001f;
     if (in_forever) hold_drift = std::fmax(hold_drift, m.distTo(kSq[4][0], kSq[4][1]));
-    if (rc_lost && t_lost < 0 && m.tm().wp_index >= 2) { m.rc.ch[2] = 900; t_lost = m.t(); }  // WP2 reached
+    if (rc_lost && t_lost < 0 && m.tm().wp_index >= 2) {  // WP2 reached: receiver failsafe values
+      m.rc.ch[2] = 900; m.rc.ch[5] = 1000; t_lost = m.t();
+    }
     if (t_lost >= 0 && t_rth < 0 && m.tm().nav_state == NavState::Rth) { t_rth = m.t(); rth_seen = true; }
     if (rth_seen && m.distTo(0, 0) < m.s.wp_radius) home_seen = true;
   };
@@ -256,10 +269,13 @@ void rigVirtualMission() {
   m.run(5);
   bool all = true;
   for (float d : min_d) all = all && d <= m.s.wp_radius;
-  char buf[200];
-  std::snprintf(buf, sizeof buf, "minWPdist=%.1f/%.1f/%.1f/%.1f(<=%.1f) rig_tilt=%.1fdeg(<=30) max_phys=%u(<=1600) armed=%d",
-                min_d[0], min_d[1], min_d[2], min_d[3], m.s.wp_radius, tilt, m.max_phys, m.tm().armed);
-  report(name, ok && all && tilt <= 30.f && m.max_phys <= 1600 && m.tm().armed, buf);
+  float clipped = m.armed_ticks ? (float)m.clipped_ticks / (float)m.armed_ticks : 1.f;
+  char buf[260];
+  std::snprintf(buf, sizeof buf,
+                "minWPdist=%.1f/%.1f/%.1f/%.1f(<=%.1f) rig_tilt=%.1fdeg(<=30) clipped=%.2f%%(=0) max_phys=%u(<=1600) "
+                "armed=%d",
+                min_d[0], min_d[1], min_d[2], min_d[3], m.s.wp_radius, tilt, clipped * 100, m.max_phys, m.tm().armed);
+  report(name, ok && all && tilt <= 30.f && m.clipped_ticks == 0 && m.max_phys <= 1600 && m.tm().armed, buf);
 }
 
 }  // namespace

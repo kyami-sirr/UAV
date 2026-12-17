@@ -16,6 +16,12 @@ constexpr uint32_t kNavPeriodUs = 20000;
 void say(char* why, int len, const char* m) {
   if (why && len > 0) std::snprintf(why, len, "%s", m);
 }
+// Highest motor command: in rig mode the physical cap (rig_pwm_max) maps back to command rig_pwm_max + offset,
+// so the mixer desaturates and flags saturation against the limit the ESCs really get.
+float motorCap(const Settings& s) {
+  return s.rig_mode ? std::fmin(s.motor_max_us, s.rig_pwm_max + s.rig_pwm_offset) : s.motor_max_us;
+}
+float throttleCap(const Settings& s) { return std::fmin(s.throttle_max_us, motorCap(s)); }
 bool centred(uint16_t v) { return std::abs((int)v - 1500) <= kStickDb; }
 // -1..1 with the centre deadband removed
 float stick(uint16_t v) {
@@ -69,7 +75,9 @@ void FlightCore::applySettings() {
   for (int i = 0; i < 2; i++)
     pid_[i].init(s_.rate_rp_p, s_.rate_rp_i, s_.rate_rp_d, s_.dterm_lpf_hz, fs, s_.iterm_limit, s_.pid_sum_limit);
   pid_[2].init(s_.rate_y_p, s_.rate_y_i, s_.rate_y_d, s_.dterm_lpf_hz, fs, s_.iterm_limit, s_.pid_sum_limit);
-  alt_.init(s_);
+  Settings a = s_;
+  a.throttle_max_us = throttleCap(s_);  // alt controller clamps and anti-winds-up at the real cap
+  alt_.init(a);
   posc_.init(s_);
   rig_.init(s_);
   nav_.init(&s_);
@@ -432,7 +440,7 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
 
   // altitude / throttle
   if (m == FlightMode::Angle) {
-    thr_ = idle + constrainf((ch_[2] - 1000.f) / 1000.f, 0, 1) * (s_.throttle_max_us - idle);
+    thr_ = idle + constrainf((ch_[2] - 1000.f) / 1000.f, 0, 1) * (throttleCap(s_) - idle);
     alt_on_ = false;
     return;
   }
@@ -473,7 +481,7 @@ void FlightCore::control(float dt, CoreOutputs* out) {
     const float r = pid_[0].update(rr, gyro_dps_.x, dt, mix_sat_, flying_);
     const float p = pid_[1].update(pr, gyro_dps_.y, dt, mix_sat_, flying_);
     const float y = pid_[2].update(sp_yaw_rate_, gyro_dps_.z, dt, mix_sat_, flying_);
-    MixOut mo = mixQuadX(thr_, r, p, y, s_.motor_idle_us, s_.motor_max_us);
+    MixOut mo = mixQuadX(thr_, r, p, y, s_.motor_idle_us, motorCap(s_));
     mix_sat_ = mo.saturated;
     for (int i = 0; i < 4; i++) cmd[i] = mo.motor_us[i];
   }
@@ -503,6 +511,7 @@ void FlightCore::fillTelem(const CoreInputs& in, const CoreOutputs& out) {
   t.xy_valid = est_.xyValid(); t.z_valid = est_.zValid(); t.home_set = est_.homeSet();
   for (int i = 0; i < 4; i++) { t.motor_cmd[i] = out.motor_cmd_us[i]; t.motor_phys[i] = out.motor_us[i]; }
   t.throttle = thr_;
+  t.mix_sat = armed_ && mix_sat_;
   t.rc_ok = rc_ok_; t.ch5 = in.rc.ch[4]; t.ch6 = in.rc.ch[5];
   t.gps_sats = gps_.num_sv; t.gps_fix = gps_.fix_type; t.gps_hacc = gps_.hacc_m;
   t.vbat = in.vbat;

@@ -63,6 +63,7 @@ struct Telemetry {
   bool xy_valid, z_valid, home_set;
   uint16_t motor_cmd[4], motor_phys[4];
   float throttle;  // µs, mixer throttle input
+  bool mix_sat;    // mixer desaturated last step (rig mode: against the physical cap)
   bool rc_ok;
   uint16_t ch5, ch6;
   uint8_t gps_sats, gps_fix;

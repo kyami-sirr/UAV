@@ -15,7 +15,7 @@ run_tests: $(SRCS) $(HDRS)
 
 # Closed-loop scenarios: no sanitizers, -O2 (minutes of simulated flight).
 run_scenarios: $(SIM_SRCS) $(HDRS)
-	$(CXX) $(BASE) $(SIM_SRCS) -o $@
+	$(CXX) $(BASE) -DOUT_DIR='"$(CURDIR)/out"' $(SIM_SRCS) -o $@
 
 scenarios: run_scenarios
 	./run_scenarios

@@ -329,6 +329,25 @@ TEST(rig_mapping_on_armed_output) {
   CHECK(above);
 }
 
+TEST(rig_mixer_respects_physical_cap) {
+  CoreRig r;
+  takeoff3(r);
+  r.ch(1, 2000);  // full roll stick: takeover, AltHold, 30 deg that the fixed attitude never reaches
+  r.run(200);
+  Settings s;
+  settingsDefaults(&s);
+  const float cap = s.rig_pwm_max + s.rig_pwm_offset;  // 1750 command = 1600 physical
+  bool at_cap = false;
+  for (int i = 0; i < 4; i++) {
+    CHECK(r.out.motor_cmd_us[i] <= cap);
+    at_cap |= r.out.motor_cmd_us[i] == cap;
+    CHECK(r.out.motor_us[i] <= 1600);
+  }
+  CHECK(at_cap);
+  CHECK(r.t().mix_sat);
+  CHECK(r.t().throttle <= cap);
+}
+
 TEST(motor_test_refused_while_calibrating) {
   CoreRig r;
   r.run(100);
