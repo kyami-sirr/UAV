@@ -1,0 +1,49 @@
+// Shared FlightCore test harness: a level, still quad with valid RC, stepped at 1 kHz.
+#pragma once
+#include <cstring>
+#include "fc_core.h"
+
+namespace th {
+
+struct CoreRig {
+  qn::Settings s{};
+  qn::FlightCore core;
+  qn::CoreInputs in{};
+  qn::CoreOutputs out{};
+  uint32_t t_us = 0;
+
+  explicit CoreRig(int rig_mode = 1) {
+    qn::settingsDefaults(&s);
+    s.rig_mode = (uint8_t)rig_mode;
+    core.init(s);
+    in.imu_ok = true;
+    in.acc_raw[0] = in.acc_raw[1] = 0; in.acc_raw[2] = 4096;  // chip +z up = level
+    for (int i = 0; i < 8; i++) in.rc.ch[i] = 1500;
+    in.rc.ch[2] = 1000; in.rc.ch[4] = 1000; in.rc.ch[5] = 1000;
+    in.rc.frame_age_ms = 5;
+    in.vbat = 0;  // USB bench: battery checks ignored
+  }
+  void ch(int n /*1-based*/, int us) { in.rc.ch[n - 1] = (uint16_t)us; }
+  void run(int ms) {
+    for (int i = 0; i < ms; i++) {
+      t_us += 1000;
+      in.now_us = t_us;
+      core.step(in, &out);
+    }
+  }
+  // Runs until pred() holds or max_ms elapses; returns true if pred() held.
+  template <class F> bool runUntil(F pred, int max_ms) {
+    for (int i = 0; i < max_ms; i++) { run(1); if (pred()) return true; }
+    return false;
+  }
+  void calibrate() { run(2200); }
+  bool arm() {
+    ch(6, 2000);
+    run(30);  // let the core see the switch
+    char why[64] = "";
+    return core.cmdArm(why, sizeof why);
+  }
+  const qn::Telemetry& t() const { return core.telem(); }
+};
+
+}  // namespace th

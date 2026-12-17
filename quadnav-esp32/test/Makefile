@@ -5,7 +5,7 @@ SRCS      = $(wildcard ../quadnav/fc_*.cpp) $(wildcard test_*.cpp) $(wildcard si
 all: run_tests
 	./run_tests
 
-run_tests: $(SRCS) $(wildcard ../quadnav/fc_*.h check.h sim/*.h)
+run_tests: $(SRCS) $(wildcard ../quadnav/fc_*.h *.h sim/*.h)
 	$(CXX) $(CXXFLAGS) $(SRCS) -o $@
 
 clean:
