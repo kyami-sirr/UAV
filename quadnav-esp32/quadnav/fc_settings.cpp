@@ -47,9 +47,16 @@ void store(Settings* s, const Entry& e, double v) {
   else *p = (uint8_t)v;
 }
 
-void setErr(char* err, int errlen, const char* fmt, const char* a, double lo, double hi) {
-  if (err && errlen > 0) std::snprintf(err, errlen, fmt, a, lo, hi);
+// Range check in the stored representation, so a float stored at exactly max still passes.
+bool inRange(const Entry& e, double v) {
+  if (e.type == T_F) {
+    float f = (float)v;
+    return f >= (float)e.lo && f <= (float)e.hi;  // NaN fails
+  }
+  return v >= e.lo && v <= e.hi;
 }
+
+bool persisted(const Entry& e) { return std::strncmp(e.name, "gyro_off_", 9) != 0; }
 }  // namespace
 
 void settingsDefaults(Settings* s) {
@@ -62,7 +69,10 @@ const char* settingName(int i) { return (i >= 0 && i < kCount) ? kTable[i].name 
 
 bool settingSet(Settings* s, const char* name, const char* text, char* err, int errlen) {
   const Entry* e = find(name);
-  if (!e) { setErr(err, errlen, "unknown setting %s%.0s%.0s", name, 0, 0); return false; }
+  if (!e) {
+    if (err && errlen > 0) std::snprintf(err, errlen, "unknown setting %s", name);
+    return false;
+  }
   char* end = nullptr;
   errno = 0;
   double v;
@@ -70,11 +80,13 @@ bool settingSet(Settings* s, const char* name, const char* text, char* err, int 
   else v = (double)std::strtoll(text, &end, 10);
   while (end && *end && std::isspace((unsigned char)*end)) ++end;
   if (!end || end == text || *end || errno || !std::isfinite(v)) {
-    setErr(err, errlen, "bad value for %s%.0s%.0s", name, 0, 0);
+    if (err && errlen > 0) std::snprintf(err, errlen, "bad value for %s", name);
     return false;
   }
-  if (!(v >= e->lo && v <= e->hi)) {
-    setErr(err, errlen, e->type == T_F ? "%s out of range [%g, %g]" : "%s out of range [%.0f, %.0f]", name, e->lo, e->hi);
+  if (!inRange(*e, v)) {
+    if (err && errlen > 0)
+      std::snprintf(err, errlen, e->type == T_F ? "%s out of range [%g, %g]" : "%s out of range [%.0f, %.0f]",
+                    name, e->lo, e->hi);
     return false;
   }
   store(s, *e, v);
@@ -92,7 +104,7 @@ bool settingGet(const Settings& s, const char* name, char* out, int outlen) {
 
 bool settingIsArmedLocked(const char* name) {
   static const char* const kExact[] = {"rig_mode", "looptime_us", "esc_rate_hz"};
-  static const char* const kPrefix[] = {"acc_off_", "gyro_off_", "mag_"};
+  static const char* const kPrefix[] = {"acc_off_", "gyro_off_", "mag_bias_", "mag_scale_", "mag_dev_"};
   for (const char* n : kExact) if (std::strcmp(name, n) == 0) return true;
   for (const char* p : kPrefix) if (std::strncmp(name, p, std::strlen(p)) == 0) return true;
   return false;
@@ -114,14 +126,17 @@ uint32_t get32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint3
 }  // namespace
 
 int settingsSerialize(const Settings& s, uint8_t* buf, int cap) {
-  int n = kHeader + kCount * kEntry + 2;
+  int count = 0;
+  for (const Entry& e : kTable) count += persisted(e);
+  int n = kHeader + count * kEntry + 2;
   if (cap < n) return 0;
   std::memcpy(buf, "QNS1", 4);
   buf[4] = 1;
-  buf[5] = kCount & 0xFF;
-  buf[6] = kCount >> 8;
+  buf[5] = count & 0xFF;
+  buf[6] = count >> 8;
   uint8_t* p = buf + kHeader;
   for (const Entry& e : kTable) {
+    if (!persisted(e)) continue;
     put32(p, e.hash);
     if (e.type == T_F) { float f = (float)load(s, e); std::memcpy(p + 4, &f, 4); }
     else put32(p + 4, (uint32_t)(int32_t)load(s, e));
@@ -142,11 +157,11 @@ bool settingsDeserialize(Settings* s, const uint8_t* buf, int len) {
   for (int i = 0; i < count; i++, p += kEntry) {
     uint32_t h = get32(p);
     for (const Entry& e : kTable) {
-      if (e.hash != h) continue;
+      if (e.hash != h || !persisted(e)) continue;
       double v;
       if (e.type == T_F) { float f; std::memcpy(&f, p + 4, 4); v = f; }
       else v = (int32_t)get32(p + 4);
-      if (v >= e.lo && v <= e.hi) store(s, e, v);  // NaN fails the check
+      if (inRange(e, v)) store(s, e, v);
       break;
     }
   }

@@ -104,3 +104,63 @@ TEST(deserialize_ignores_unknown_entries) {
   CHECK(b.looptime_us == 1500);
   CHECK(crc16ccitt((const uint8_t*)"123456789", 9) == 0x29B1);
 }
+
+TEST(boundary_float_survives_roundtrip) {
+  Settings a;
+  settingsDefaults(&a);
+  char err[64];
+  CHECK(settingSet(&a, "ahrs_ki", "0.1", err, sizeof err));
+  uint8_t buf[2048];
+  int n = settingsSerialize(a, buf, sizeof buf);
+  Settings b;
+  settingsDefaults(&b);
+  CHECK(settingsDeserialize(&b, buf, n));
+  CHECK_NEAR(b.ahrs_ki, 0.1, 1e-7);
+}
+
+TEST(gyro_offsets_not_persisted_and_mag_decl_not_locked) {
+  Settings a;
+  settingsDefaults(&a);
+  char err[64];
+  CHECK(settingSet(&a, "gyro_off_x", "5", err, sizeof err));
+  uint8_t buf[2048];
+  int n = settingsSerialize(a, buf, sizeof buf);
+  Settings b;
+  settingsDefaults(&b);
+  CHECK(settingsDeserialize(&b, buf, n));
+  CHECK_NEAR(b.gyro_off_x, 0, 1e-9);
+  CHECK(!settingIsArmedLocked("mag_decl_deg"));
+  CHECK(settingIsArmedLocked("mag_dev_sin2"));
+  CHECK(settingIsArmedLocked("mag_scale_z"));
+}
+
+TEST(hashes_unique) {
+  for (int i = 0; i < settingsCount(); i++)
+    for (int j = i + 1; j < settingsCount(); j++) {
+      uint32_t h[2];
+      const char* nm[2] = {settingName(i), settingName(j)};
+      for (int k = 0; k < 2; k++) {
+        h[k] = 2166136261u;
+        for (const char* c = nm[k]; *c; ++c) h[k] = (h[k] ^ (uint8_t)*c) * 16777619u;
+      }
+      CHECK(h[0] != h[1]);
+    }
+}
+
+TEST(out_of_range_entry_skipped_others_load) {
+  Settings a;
+  settingsDefaults(&a);
+  char err[64];
+  CHECK(settingSet(&a, "angle_p", "5.5", err, sizeof err));
+  uint8_t buf[2048];
+  int n = settingsSerialize(a, buf, sizeof buf);
+  buf[11] = 0x9F; buf[12] = 0x86; buf[13] = 0x01; buf[14] = 0x00;  // entry 0 (looptime_us) = 99999
+  uint16_t crc = crc16ccitt(buf, n - 2);
+  buf[n - 2] = crc >> 8;
+  buf[n - 1] = crc & 0xFF;
+  Settings b;
+  settingsDefaults(&b);
+  CHECK(settingsDeserialize(&b, buf, n));
+  CHECK(b.looptime_us == 1000);
+  CHECK_NEAR(b.angle_p, 5.5, 1e-6);
+}
