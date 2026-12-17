@@ -193,3 +193,176 @@ TEST(kill_is_immediate) {
   CHECK(!r.core.isArmed());
   CHECK(r.t().last_disarm == DisarmReason::Kill);
 }
+
+static void takeoffN(CoreRig& r, float m) {
+  r.calibrate();
+  CHECK(r.arm());
+  char why[64] = "";
+  CHECK(r.core.cmdTakeoff(m, why, sizeof why));
+  r.run(500);
+}
+
+TEST(no_home_without_fix_outside_rig) {
+  CoreRig r(0);
+  takeoffN(r, 3);
+  CHECK(r.core.isArmed());
+  CHECK(!r.t().home_set);  // no fix at arm: rig_home is not used outside rig mode
+  char why[64] = "";
+  CHECK(!r.core.cmdRth(why, sizeof why));
+  CHECK(!r.core.cmdMissionStart(why, sizeof why));
+  r.gpsFix(true);
+  r.run(100);
+  CHECK(r.t().home_set);
+  CHECK(r.eventSeen("HOME DISET"));
+  CHECK(r.t().xy_valid);
+  CHECK_NEAR(r.t().pos.x, 0, 0.5);
+  CHECK(r.core.cmdRth(why, sizeof why));
+}
+
+TEST(stale_fix_is_not_used_for_home) {
+  CoreRig r(0);
+  r.gpsFix(true);
+  r.run(20);
+  r.gpsFix(false);
+  r.in.gps.valid_fix = true;  // last solution still says valid, but it is 3 s old at arm
+  r.calibrate();
+  r.run(1000);
+  CHECK(r.arm());
+  r.run(5);
+  CHECK(!r.t().home_set);
+}
+
+TEST(flying_latched_no_ground_idle_midair) {
+  CoreRig r(0);
+  takeoffN(r, 3);  // real baro is constant: the controller climbs open-loop
+  r.baroAlt(0.3f);
+  r.run(2000);
+  r.ch(1, 1700);  // takeover: hold altitude with CH3 resting at 1000
+  r.run(100);
+  CHECK(r.t().mode == FlightMode::AltHold);
+  // Force a throttle dip below 0.8*hover (threshold only: the AltController keeps its own copy).
+  r.core.settings().hover_thr_us = 2400;
+  r.run(2000);
+  CHECK(r.t().flying);
+  CHECK(r.core.isArmed());
+  bool idle = true;
+  for (int i = 0; i < 4; i++) idle &= r.out.motor_cmd_us[i] == 1100;
+  CHECK(!idle);  // still under control, not flat ground idle
+}
+
+TEST(ch6_off_takes_over_mid_auto) {
+  CoreRig r;
+  takeoff3(r);
+  CHECK(r.t().mode == FlightMode::Auto);
+  r.ch(6, 1000);
+  r.run(100);
+  CHECK(r.t().mode != FlightMode::Auto);
+  CHECK(r.eventSeen("AMBIL ALIH PILOT"));
+  CHECK(r.core.isArmed());
+}
+
+TEST(rc_lost_on_ground_disarms) {
+  CoreRig r;
+  r.calibrate();
+  CHECK(r.arm());
+  r.run(100);
+  r.in.rc.frame_age_ms = 600;
+  r.run(50);
+  CHECK(!r.core.isArmed());
+  CHECK(r.t().last_disarm == DisarmReason::RcLostGround);
+  CHECK(r.eventSeen("RC HILANG"));
+}
+
+TEST(rc_lost_without_position_lands_level) {
+  CoreRig r(0);  // no GPS: no home, no xy
+  takeoffN(r, 3);
+  r.in.rc.frame_age_ms = 600;
+  r.run(100);
+  CHECK(r.t().mode == FlightMode::Auto);
+  CHECK(r.t().nav_state == NavState::Landing);
+  CHECK(r.core.isArmed());
+}
+
+TEST(tilt_over_60_disarms_outside_rig) {
+  CoreRig r(0);
+  r.calibrate();
+  CHECK(r.arm());
+  r.run(20);
+  r.in.gyr_raw[1] = (int16_t)std::lround(-200 * 65.5);  // FRD x = -cy: +200 dps roll
+  r.run(350);                                              // ~70 deg
+  r.in.gyr_raw[1] = 0;
+  r.in.acc_raw[0] = (int16_t)std::lround(std::sin(70 * DEG2RAD) * 4096);
+  r.in.acc_raw[2] = (int16_t)std::lround(std::cos(70 * DEG2RAD) * 4096);
+  r.run(200);
+  CHECK(!r.core.isArmed());
+  CHECK(r.t().last_disarm == DisarmReason::Tilt);
+}
+
+TEST(battery_crit_triggers_failsafe) {
+  CoreRig r;
+  takeoff3(r);
+  r.in.vbat = 2.0f;  // USB bench: ignored
+  r.run(6000);
+  CHECK(r.t().failsafe == 0);
+  CHECK(r.t().nav_state == NavState::Idle);
+  r.in.vbat = 9.0f;  // below warn 10.5 and crit 9.9
+  r.run(1000);
+  CHECK(r.t().failsafe & FS_BAT_WARN);
+  CHECK(!(r.t().failsafe & FS_BAT_CRIT));
+  r.run(4500);
+  CHECK(r.t().failsafe & FS_BAT_CRIT);
+  CHECK(r.t().nav_state == NavState::Rth);
+  CHECK(r.core.isArmed());
+}
+
+TEST(rig_mapping_on_armed_output) {
+  CoreRig r;
+  takeoff3(r);
+  Settings s;
+  settingsDefaults(&s);
+  bool above = false;
+  for (int i = 0; i < 4; i++) {
+    above |= r.out.motor_cmd_us[i] > 1300;
+    CHECK(r.out.motor_us[i] == rigPwm(r.out.motor_cmd_us[i], s));
+    CHECK(r.out.motor_us[i] <= 1600);
+  }
+  CHECK(above);
+}
+
+TEST(motor_test_refused_while_calibrating) {
+  CoreRig r;
+  r.run(100);
+  char why[64] = "";
+  CHECK(!r.core.cmdMotorTest(1, 1200, 1, why, sizeof why));
+}
+
+TEST(laptop_mode_cleared_on_disarm) {
+  CoreRig r;
+  r.calibrate();
+  CHECK(r.arm());
+  char why[64] = "";
+  CHECK(r.core.cmdMode(FlightMode::PosHold, why, sizeof why));
+  CHECK(r.core.cmdDisarm());
+  r.ch(5, 1000);
+  r.run(50);
+  CHECK(r.t().mode == FlightMode::Angle);  // CH5, not the old laptop override
+}
+
+TEST(pilot_landing_unlatches_flying) {
+  CoreRig r(0);  // constant real baro: on the ground
+  r.calibrate();
+  CHECK(r.arm());
+  r.ch(3, 1700);  // Angle, throttle up: latches flying
+  r.run(1000);
+  CHECK(r.t().flying);
+  r.ch(3, 1000);  // throttle down, no vertical motion: landed after 1 s
+  r.run(300);
+  CHECK(r.t().flying);
+  r.run(1000);
+  CHECK(!r.t().flying);
+  for (int i = 0; i < 4; i++) CHECK(r.out.motor_cmd_us[i] == 1100);  // ground idle
+  r.ch(4, 1000);  // stick disarm works again
+  r.run(1100);
+  CHECK(!r.core.isArmed());
+  CHECK(r.t().last_disarm == DisarmReason::Stick);
+}

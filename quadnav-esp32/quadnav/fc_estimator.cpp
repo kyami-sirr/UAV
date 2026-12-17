@@ -28,10 +28,20 @@ void PosEstimator::init(const Settings& s) {
 
 void PosEstimator::setHome(int32_t lat_e7, int32_t lon_e7, float baro_alt_m) {
   if (!std::isfinite(baro_alt_m)) { rejected_++; return; }
-  geoSet(&home_, lat_e7, lon_e7);
+  setBaroZero(baro_alt_m);
+  setHomeXY(lat_e7, lon_e7);
+}
+
+void PosEstimator::setBaroZero(float baro_alt_m) {
+  if (!std::isfinite(baro_alt_m)) { rejected_++; return; }
   baro_prev_z_ += baro_alt_m - baro_zero_;  // keep the baro-rate history in the new zero frame
   baro_zero_ = baro_alt_m;
-  pos_ = {0, 0, 0};
+  pos_.z = 0;
+}
+
+void PosEstimator::setHomeXY(int32_t lat_e7, int32_t lon_e7) {
+  geoSet(&home_, lat_e7, lon_e7);
+  pos_.x = pos_.y = 0;
   home_set_ = true;
 }
 

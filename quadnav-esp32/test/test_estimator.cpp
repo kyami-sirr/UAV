@@ -151,3 +151,20 @@ TEST(eph_grows_without_gps) {
   run(&est, &ms, 1.2f, Vec3{0, 0, 0}, zero, 0, 0, false);  // last GPS at 10.0 s, 1.0 s past the 200 ms grace
   CHECK_NEAR(est.eph() - e0, 1.0, 0.05);
 }
+
+TEST(home_xy_set_later_keeps_altitude) {
+  Settings s;
+  settingsDefaults(&s);
+  PosEstimator est;
+  est.init(s);
+  est.setBaroZero(100.f);
+  CHECK(!est.homeSet());
+  uint32_t ms = 0;
+  for (int i = 0; i < 400; i++, ms += 20) { est.predict(0.02f, {0, 0, 0}); est.correctBaro(103.f, ms); est.update(ms); }
+  CHECK_NEAR(est.altUp(), 3.0, 0.2);
+  CHECK(!est.xyValid());
+  est.setHomeXY(kLat, kLon);
+  CHECK(est.homeSet());
+  CHECK_NEAR(est.altUp(), 3.0, 0.2);  // no altitude jump
+  CHECK(est.home().lat0_e7 == kLat);
+}

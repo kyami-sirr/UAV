@@ -12,6 +12,8 @@ class PosEstimator {
  public:
   void init(const Settings& s);
   void setHome(int32_t lat_e7, int32_t lon_e7, float baro_alt_m);
+  void setBaroZero(float baro_alt_m);              // altitude zero only; home stays unset
+  void setHomeXY(int32_t lat_e7, int32_t lon_e7);  // NE home only; altitude untouched
   // acc_ned_mps2: earth-frame kinematic acceleration with gravity already removed (~0 at rest), from Ahrs::accEarthNed.
   void predict(float dt, Vec3 acc_ned_mps2);
   void correctGps(const GpsSolution& g, uint32_t now_ms);

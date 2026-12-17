@@ -42,8 +42,9 @@ struct CoreOutputs {
 };
 
 enum class FlightMode : uint8_t { Angle, AltHold, PosHold, Auto /*mission, rth, land, laptop takeoff*/ };
+// CalibFail is kept from the plan's interface but never raised: a failed gyro calibration restarts while disarmed.
 enum class DisarmReason : uint8_t { None, Stick, Command, Kill, Tilt, RigTilt, Landed, RcLostGround, CalibFail };
-enum class CalibState : uint8_t { None, Gyro, Level, Mag, GyroFailed };
+enum class CalibState : uint8_t { None, Gyro, Level, Mag };
 
 enum FailsafeFlags : uint8_t { FS_RC = 1, FS_BAT_WARN = 2, FS_BAT_CRIT = 4 };
 
@@ -148,6 +149,8 @@ class FlightCore {
   uint32_t rig_baro_ms_ = 0;
   float vbat_ = 0;
   GpsSolution gps_{};
+  uint32_t gps_good_ms_ = 0;  // last good 3D fix (core clock)
+  bool gps_good_seen_ = false;
   CalibState calib_ = CalibState::None;
 
   // timing
@@ -165,7 +168,7 @@ class FlightCore {
   float arm_gesture_s_ = 0, disarm_gesture_s_ = 0;
 
   // arming / modes
-  bool armed_ = false, flying_ = false, airborne_ = false;  // airborne_: flying without the Auto clause
+  bool armed_ = false, flying_ = false, airborne_ = false;  // airborne_: latched flying, without the Auto clause
   uint8_t fs_flags_ = 0;
   DisarmReason last_disarm_ = DisarmReason::None;
   FlightMode base_mode_ = FlightMode::Angle, mode_ = FlightMode::Angle;

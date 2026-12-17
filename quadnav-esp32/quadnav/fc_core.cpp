@@ -183,6 +183,10 @@ void FlightCore::sensors(const CoreInputs& in, float dt) {
   }
   if (in.gps_new) {
     gps_ = in.gps;
+    if (gps_.valid_fix && gps_.fix_type >= 3 && gps_.num_sv >= s_.gps_min_sats && gps_.hacc_m <= s_.max_eph) {
+      gps_good_ms_ = now_ms; gps_good_seen_ = true;
+      if (!rig && armed_ && !est_.homeSet()) { est_.setHomeXY(gps_.lat_e7, gps_.lon_e7); event("HOME DISET"); }
+    }
     if (!rig) est_.correctGps(gps_, now_ms);
   }
   if (rig) {
@@ -218,8 +222,10 @@ bool FlightCore::armCheck(char* why, int len) const {
 void FlightCore::doArm() {
   applySettings();
   const bool rig = s_.rig_mode;
+  const uint32_t now_ms = (uint32_t)(clock_us_ / 1000);
+  const bool fix = gps_good_seen_ && now_ms - gps_good_ms_ < 1500;  // fresh, not a stale valid_fix
   int32_t lat = s_.rig_home_lat_e7, lon = s_.rig_home_lon_e7;
-  if (gps_.valid_fix && gps_.fix_type >= 3) { lat = gps_.lat_e7; lon = gps_.lon_e7; }
+  if (fix) { lat = gps_.lat_e7; lon = gps_.lon_e7; }
   est_.init(s_);
   if (rig) {
     GeoRef h;
@@ -227,12 +233,13 @@ void FlightCore::doArm() {
     rig_.reset(h);
     baro_alt_ = 0;
   }
-  est_.setHome(lat, lon, baro_alt_);
-  const uint32_t now_ms = (uint32_t)(clock_us_ / 1000);
+  // rig_home is for the virtual rig only; free flight waits for a real fix (sensors(): "HOME DISET")
+  if (rig || fix) est_.setHome(lat, lon, baro_alt_);
+  else { est_.setBaroZero(baro_alt_); event("HOME MENUNGGU FIX GPS"); }
   est_.correctBaro(baro_alt_, now_ms);  // re-seed z so takeoff is accepted right after arm
   est_.update(now_ms);
   armed_ = true;
-  flying_ = airborne_ = false;
+  flying_ = airborne_ = laptop_mode_ = false;
   auto_ = Auto::None;
   failsafe_ = takeover_hold_ = false;
   alt_on_ = pos_on_ = alt_rate_ = false;
@@ -247,7 +254,7 @@ void FlightCore::doArm() {
 
 void FlightCore::disarm(DisarmReason r) {
   if (!armed_) return;
-  armed_ = flying_ = airborne_ = false;
+  armed_ = flying_ = airborne_ = laptop_mode_ = false;
   last_disarm_ = r;
   auto_ = Auto::None;
   nav_.abort();
@@ -292,8 +299,21 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
 
   // "flying"
   thr_hi_s_ = (armed_ && thr_ > hover * 0.8f) ? thr_hi_s_ + dt : 0;
-  airborne_ = armed_ && (thr_hi_s_ > 0.5f || alt > 0.5f);
+  // latched: only disarm or the landing detector clears it, so a throttle dip low down never drops to ground idle
+  if (armed_ && (thr_hi_s_ > 0.5f || alt > 0.5f)) airborne_ = true;
+  if (!armed_) airborne_ = false;
   flying_ = airborne_ || (armed_ && auto_ != Auto::None);
+
+  // landing detector: a commanded descent that no longer moves, throttle below hover
+  const bool auto_landing = auto_ == Auto::Nav && (nav_.state() == NavState::Landing || nav_.state() == NavState::Landed);
+  const bool descend_cmd = auto_landing || (alt_on_ && alt_.targetVz() < -0.2f) ||
+                           (mode_ == FlightMode::Angle && rc_ok_ && ch_[2] < 1050);
+  landed_s_ = (flying_ && descend_cmd && std::fabs(vz) < 0.25f && thr_ < hover) ? landed_s_ + dt : 0;
+  if (auto_landing && landed_s_ >= 3.f) { disarm(DisarmReason::Landed); return; }
+  if (auto_ == Auto::None && airborne_ && landed_s_ >= 1.f) {
+    airborne_ = flying_ = false; thr_hi_s_ = landed_s_ = 0;
+    event("MENDARAT");
+  }
 
   // RC loss
   if (!rc_ok_) {
@@ -363,11 +383,6 @@ void FlightCore::modeTick(const CoreInputs& in, float dt) {
   ground_idle_ = !armed_ || (!flying_ && ch_[2] < 1050);
   if (!armed_) return;
   if (ground_idle_) { alt_on_ = pos_on_ = false; thr_ = idle; sp_roll_ = sp_pitch_ = sp_yaw_rate_ = 0; hdg_hold_ = ahrs_.headingDeg(); return; }
-
-  // landing detector: commanded descent that no longer moves, throttle below hover
-  const bool landing = auto_ == Auto::Nav && (nav_.state() == NavState::Landing || nav_.state() == NavState::Landed);
-  landed_s_ = (landing && std::fabs(vz) < 0.25f && thr_ < hover) ? landed_s_ + dt : 0;
-  if (landed_s_ >= 3.f) { disarm(DisarmReason::Landed); return; }
 
   const bool sticks = rc_ok_ && m != FlightMode::Auto;
   float roll = sticks ? stick(ch_[0]) * s_.max_angle : 0;
@@ -457,7 +472,7 @@ void FlightCore::control(float dt, CoreOutputs* out) {
   const bool map = armed_ && s_.rig_mode;  // motor test is already bounded at 1300, no offset
   for (int i = 0; i < 4; i++) {
     motor_cmd_[i] = cmd[i];
-    out->motor_cmd_us[i] = (uint16_t)std::lround(constrainf(cmd[i], 1000, 2000));
+    out->motor_cmd_us[i] = std::isfinite(cmd[i]) ? (uint16_t)std::lround(constrainf(cmd[i], 1000, 2000)) : 1000;
     out->motor_us[i] = map ? rigPwm(cmd[i], s_) : out->motor_cmd_us[i];
   }
   const uint32_t ms = (uint32_t)(clock_us_ / 1000);
@@ -596,6 +611,7 @@ bool FlightCore::cmdLand(char* why, int len) {
 bool FlightCore::cmdMotorTest(int motor, int us, float seconds, char* why, int len) {
   if (armed_) { say(why, len, "tidak boleh saat armed"); return false; }
   if (!rc_ok_) { say(why, len, "RC tidak valid"); return false; }
+  if (calib_ != CalibState::None) { say(why, len, "kalibrasi sedang berjalan"); return false; }
   if (motor < 0 || motor > 4) { say(why, len, "motor harus 1-4 atau all"); return false; }
   if (!(seconds > 0)) { say(why, len, "durasi harus > 0"); return false; }
   mt_motor_ = motor;
