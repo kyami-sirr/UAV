@@ -10,8 +10,8 @@ all: run_tests run_scenarios
 	./run_scenarios
 
 # Unit tests: sanitized.
-run_tests: $(SRCS) $(HDRS)
-	$(CXX) $(BASE) -fsanitize=address,undefined $(SRCS) -o $@
+run_tests: $(SRCS) $(HDRS) ../README.md
+	$(CXX) $(BASE) -DREADME_PATH='"$(CURDIR)/../README.md"' -fsanitize=address,undefined $(SRCS) -o $@
 
 # Closed-loop scenarios: no sanitizers, -O2 (minutes of simulated flight).
 run_scenarios: $(SIM_SRCS) $(HDRS)
