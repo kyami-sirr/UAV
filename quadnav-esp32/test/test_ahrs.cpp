@@ -78,3 +78,39 @@ TEST(acc_earth_ned_at_rest_is_zero) {
     CHECK_NEAR(e.x, 0, 0.05); CHECK_NEAR(e.y, 0, 0.05); CHECK_NEAR(e.z, 0, 0.05);
   }
 }
+
+TEST(nan_input_flags_unhealthy_and_preserves_state) {
+  Settings s; settingsDefaults(&s);
+  Ahrs a; a.init(s);
+  a.reset(accFor(10, 5), {0, 0, 0});
+  Quat q0 = a.q();
+  a.update(0.001f, {NAN, 0, 0}, accFor(10, 5), false, {0, 0, 0}, true);
+  CHECK(!a.healthy());
+  CHECK(a.q().w == q0.w && a.q().x == q0.x && a.q().y == q0.y && a.q().z == q0.z);
+  a.update(0.001f, {0, 0, 0}, {0, NAN, -1}, false, {0, 0, 0}, true);
+  CHECK(!a.healthy());
+  a.update(0.001f, {0, 0, 0}, accFor(10, 5), true, {INFINITY, 0, 0}, true);
+  CHECK(!a.healthy());
+  a.update(NAN, {0, 0, 0}, accFor(10, 5), false, {0, 0, 0}, true);
+  CHECK(!a.healthy());
+  // recovers on the first finite sample and keeps integrating
+  for (int i = 0; i < 100; i++) a.update(0.001f, {90 * DEG2RAD, 0, 0}, accFor(10, 5), false, {0, 0, 0}, true);
+  CHECK(a.healthy());
+  CHECK(std::isfinite(a.rollDeg()));
+  CHECK(a.rollDeg() > 15);  // 10 deg + ~9 deg of gyro
+}
+
+TEST(body_frame_multiplication_order) {
+  Settings s; settingsDefaults(&s);
+  s.ahrs_kp = 0; s.ahrs_ki = 0; s.ahrs_kp_mag = 0;
+  Ahrs a; a.init(s);
+  a.reset(accFor(30, 0), {0, 0, 0});
+  Quat q0 = a.q();
+  for (int i = 0; i < 1000; i++)
+    a.update(0.001f, {0, 0, 90 * DEG2RAD}, accFor(30, 0), false, {0, 0, 0}, true);
+  const float h = 45 * DEG2RAD;  // half of 90 deg about body z
+  Quat e = q0 * Quat{std::cos(h), 0, 0, std::sin(h)};
+  float sgn = (e.w * a.q().w + e.x * a.q().x + e.y * a.q().y + e.z * a.q().z) < 0 ? -1.f : 1.f;
+  CHECK_NEAR(a.q().w, sgn * e.w, 1e-3); CHECK_NEAR(a.q().x, sgn * e.x, 1e-3);
+  CHECK_NEAR(a.q().y, sgn * e.y, 1e-3); CHECK_NEAR(a.q().z, sgn * e.z, 1e-3);
+}

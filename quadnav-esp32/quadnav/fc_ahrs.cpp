@@ -33,6 +33,10 @@ void Ahrs::reset(Vec3 a, Vec3 mag) {
 }
 
 void Ahrs::update(float dt, Vec3 gyro, Vec3 acc, bool mag_valid, Vec3 mag, bool armed) {
+  auto finite = [](Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+  // bad sample: flag and keep q/bias; healthy recovers on the next finite sample
+  healthy_ = std::isfinite(dt) && finite(gyro) && finite(acc) && (!mag_valid || finite(mag));
+  if (!healthy_) return;
   dt = constrainf(dt, 0.0002f, 0.02f);
   since_reset_ += dt;
   const float gain = (!armed && since_reset_ < FAST_GAIN_S) ? 10.f : 1.f;
@@ -52,6 +56,7 @@ void Ahrs::update(float dt, Vec3 gyro, Vec3 acc, bool mag_valid, Vec3 mag, bool 
 
   float an = acc.norm() - 1.f;
   float wacc = gain * std::exp(-an * an / (2.f * ACC_SIGMA * ACC_SIGMA));
+  // rate factor is armed-only, matching INAV ARMING_FLAG(ARMED)
   if (armed) wacc *= constrainf((RATE_ZERO - spin) / (RATE_ZERO - RATE_FULL), 0.f, 1.f);
   if (wacc > 0.001f) {
     Vec3 e = acc.normalized().cross(q_.rotateInv({0, 0, -1}));
@@ -68,11 +73,8 @@ void Ahrs::update(float dt, Vec3 gyro, Vec3 acc, bool mag_valid, Vec3 mag, bool 
   float n = th.norm();
   if (n > 1e-10f) {
     float k = std::sin(n) / n;
-    Quat prev = q_;
     q_ = q_ * Quat{std::cos(n), th.x * k, th.y * k, th.z * k};
     q_.normalize();
-    healthy_ = std::isfinite(q_.w) && std::isfinite(q_.x) && std::isfinite(q_.y) && std::isfinite(q_.z);
-    if (!healthy_) q_ = prev;  // NaN input: keep last good attitude
   }
 }
 
