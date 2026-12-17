@@ -16,6 +16,9 @@ struct CoreRig {
   explicit CoreRig(int rig_mode = 1) {
     qn::settingsDefaults(&s);
     s.rig_mode = (uint8_t)rig_mode;
+    // Open loop: the attitude here never responds to the motors, so a rate I-term would only wind up
+    // (it skews the virtual rig thrust). Closed-loop I behaviour is covered by the sim scenarios.
+    s.rate_rp_i = 0;
     core.init(s);
     in.imu_ok = true;
     in.acc_raw[0] = in.acc_raw[1] = 0; in.acc_raw[2] = 4096;  // chip +z up = level

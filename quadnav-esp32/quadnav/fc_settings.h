@@ -21,7 +21,7 @@ namespace qn {
   X(F, max_rate_rp, 200, 50, 500) \
   X(F, max_yaw_rate, 150, 30, 360) \
   X(F, rate_rp_p, 3.8, 0, 20) \
-  X(F, rate_rp_i, 0.2, 0, 10) \
+  X(F, rate_rp_i, 8, 0, 10) \
   X(F, rate_rp_d, 0.06, 0, 2) \
   X(F, rate_y_p, 3.2, 0, 20) \
   X(F, rate_y_i, 1.5, 0, 10) \

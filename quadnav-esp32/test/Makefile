@@ -1,14 +1,26 @@
 CXX      ?= g++
-CXXFLAGS  = -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -I../quadnav -I.
-SRCS      = $(wildcard ../quadnav/fc_*.cpp) $(wildcard test_*.cpp) $(wildcard sim/*.cpp)
+BASE      = -std=c++17 -O2 -Wall -Wextra -Werror -I../quadnav -I.
+CORE      = $(wildcard ../quadnav/fc_*.cpp)
+HDRS      = $(wildcard ../quadnav/fc_*.h *.h sim/*.h)
+SRCS      = $(CORE) $(wildcard test_*.cpp)
+SIM_SRCS  = $(CORE) $(wildcard sim/*.cpp)
 
-all: run_tests
+all: run_tests run_scenarios
 	./run_tests
+	./run_scenarios
 
-run_tests: $(SRCS) $(wildcard ../quadnav/fc_*.h *.h sim/*.h)
-	$(CXX) $(CXXFLAGS) $(SRCS) -o $@
+# Unit tests: sanitized.
+run_tests: $(SRCS) $(HDRS)
+	$(CXX) $(BASE) -fsanitize=address,undefined $(SRCS) -o $@
+
+# Closed-loop scenarios: no sanitizers, -O2 (minutes of simulated flight).
+run_scenarios: $(SIM_SRCS) $(HDRS)
+	$(CXX) $(BASE) $(SIM_SRCS) -o $@
+
+scenarios: run_scenarios
+	./run_scenarios
 
 clean:
-	rm -f run_tests
+	rm -rf run_tests run_scenarios out
 
-.PHONY: all clean
+.PHONY: all scenarios clean
