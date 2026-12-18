@@ -95,6 +95,7 @@ void Cli::handle(const char* raw, Core& c, Settings& s, Autotune& at, BlackBox& 
   if (is("log")) {
     if (n > 1 && !std::strcmp(a[1], "start")) { bb.start(); say(o, "OK log mulai: %d rekaman (%.1f s)", bb.capacity(), bb.capacity() / 500.f); return; }
     if (n > 1 && !std::strcmp(a[1], "dump")) {
+      if (armed) { say(o, "ERR log dump hanya saat disarm"); return; }
       static TextSink* cur; cur = &o;
       bb.dump([](const char* l) { cur->w(cur->ctx, l); });
       return;
@@ -125,6 +126,7 @@ void Cli::handle(const char* raw, Core& c, Settings& s, Autotune& at, BlackBox& 
     return;
   }
   if (is("save")) {
+    if (armed) { say(o, "ERR save hanya saat disarm (menulis flash menghentikan loop)"); return; }
     if (h.save && h.save(s)) say(o, "OK setting tersimpan ke flash");
     else say(o, "ERR gagal menyimpan");
     return;

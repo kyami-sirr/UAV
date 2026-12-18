@@ -84,7 +84,7 @@ TEST(save_and_dump) {
 
 TEST(log_start_dump) {
   CliBench b; b.calibrate(); b.cmd("arm"); b.cmd("thr 1300");
-  CHECK(starts(b.cmd("log start"), "OK")); b.run(1300);
+  CHECK(starts(b.cmd("log start"), "OK")); b.run(1300); b.cmd("disarm");
   std::string d = b.cmd("log dump");
   CHECK(d.find("BBX1 600 500") != std::string::npos); CHECK(d.find("BBX END") != std::string::npos);
 }
@@ -100,4 +100,10 @@ TEST(tele_streams_csv) {
   CliBench b; b.calibrate(); b.cmd("tele 10"); b.text.clear(); b.run(250);
   CHECK(b.text.find(',') != std::string::npos);
   b.cmd("tele off"); b.text.clear(); b.run(250); CHECK(b.text.empty());
+}
+
+TEST(save_and_log_dump_refused_when_armed) {
+  CliBench b; b.calibrate(); b.cmd("arm"); g_saved = false;
+  CHECK(starts(b.cmd("save"), "ERR")); CHECK(!g_saved);  // NVS write stalls the loop for tens of ms
+  CHECK(starts(b.cmd("log dump"), "ERR"));
 }
