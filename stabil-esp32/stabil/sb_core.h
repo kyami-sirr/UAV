@@ -36,6 +36,7 @@ class Core {
   void setThrottleTarget(float us);
   void setGainsLive(const Settings& s);  // gains only, keeps the I-terms
   void setRateOverride(int axis, float dps, bool on);
+  void setSessionArmLimit(float s) { arm_limit_s_ = s; }  // this arm session only (autotune); reset at arm
   const Telemetry& t() const { return t_; }
   bool calibDone() const { return cal_.done(); }
   bool calibFailed() const { return cal_.failed(); }
@@ -54,7 +55,7 @@ class Core {
   RatePid pid_[3];
   Vec3 last_gyro_{0, 0, 0}, acc_unoff_{0, 0, 0};
   bool imu_ok_ = false, armed_ = false, sat_ = false;
-  float thr_ = 1000, thr_target_ = 1000, yaw_target_ = 0, armed_s_ = 0;
+  float thr_ = 1000, thr_target_ = 1000, yaw_target_ = 0, armed_s_ = 0, arm_limit_s_ = 0;
   float ovr_[3] = {0, 0, 0};
   bool ovr_on_[3] = {false, false, false};
   uint32_t last_t_us_ = 0;

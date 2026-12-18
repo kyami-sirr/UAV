@@ -41,7 +41,7 @@ bool Core::cmdArm(char* why, int n) {
   if (!cal_.done()) return no("kalibrasi gyro belum selesai, jangan sentuh drone");
   const float tilt = std::fmax(std::fabs(ahrs_.rollDeg()), std::fabs(ahrs_.pitchDeg()));
   if (tilt > s_.tilt_disarm_deg) return no("terlalu miring");
-  armed_ = true; armed_s_ = 0;
+  armed_ = true; armed_s_ = 0; arm_limit_s_ = s_.max_arm_s;
   thr_ = s_.motor_idle_us; thr_target_ = s_.motor_idle_us;
   yaw_target_ = ahrs_.headingDeg() * DEG2RAD;
   for (RatePid& p : pid_) p.reset();
@@ -107,7 +107,7 @@ void Core::step(const CoreIn& in, CoreOut* out) {
 
   if (armed_) {
     armed_s_ += kDt;
-    if (armed_s_ >= s_.max_arm_s) cmdDisarm("WAKTU HABIS");
+    if (armed_s_ >= arm_limit_s_) cmdDisarm("WAKTU HABIS");
     else if (std::fmax(std::fabs(t_.roll), std::fabs(t_.pitch)) > s_.tilt_disarm_deg) cmdDisarm("MIRING");
   }
   t_.armed = armed_;

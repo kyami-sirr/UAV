@@ -1,0 +1,90 @@
+#include <cmath>
+#include <cstring>
+#include "check.h"
+#include "rig.h"
+#include "sb_autotune.h"
+#include "sb_core.h"
+using namespace sb;
+
+struct AtBench {
+  Settings s; Core c; RigSim rig; CoreOut out{}; uint32_t t_us = 0; Autotune at;
+  AtBench() : rig(5) { settingsDefaults(&s); c.init(s); rig.reset(0, 0); }
+  void tick() {
+    CoreIn in{}; rig.imuRaw(in.acc_raw, in.gyr_raw); in.imu_ok = true; in.t_us = t_us;
+    c.step(in, &out); rig.step(0.001f, out.motor_us); t_us += 1000;
+    if (at.running()) at.step(c, s);
+  }
+  void hover() {
+    for (int i = 0; i < 20000 && !c.calibDone(); i++) tick();
+    char why[64]; CHECK(c.cmdArm(why, sizeof why)); c.setThrottleTarget(s.hover_thr_us);
+    for (int i = 0; i < 3000; i++) tick();
+  }
+};
+
+TEST(autotune_converges_roll) {
+  AtBench b; b.hover();
+  b.at.start(b.c, b.s, 1);
+  for (int i = 0; i < 400000 && b.at.running(); i++) b.tick();
+  CHECK(b.at.finished());
+  std::printf("  autotune roll: P %.3f I %.3f D %.4f angle_p %.2f (%s)\n", b.s.rate_rp_p, b.s.rate_rp_i, b.s.rate_rp_d,
+              b.s.angle_p, b.at.state());
+  CHECK(b.s.rate_rp_d > 0); CHECK(b.s.rate_rp_p >= 0.5f && b.s.rate_rp_p <= 20);
+  CHECK_NEAR(b.s.rate_rp_i, b.s.rate_rp_p * 1.5f, 1e-4);
+  CHECK(b.s.angle_p >= 2 && b.s.angle_p <= 4.5f);
+  // hold with the tuned gains (autotune disarms at the end)
+  char why[64]; CHECK(b.c.cmdArm(why, sizeof why)); b.c.setThrottleTarget(b.s.hover_thr_us);
+  for (int i = 0; i < 5000; i++) b.tick();
+  double sr = 0; for (int i = 0; i < 5000; i++) { b.tick(); sr += b.rig.rollDeg() * b.rig.rollDeg(); }
+  CHECK(std::sqrt(sr / 5000) < 0.5);
+}
+
+TEST(autotune_abort_restores_gains) {
+  AtBench b; b.hover();
+  const Settings before = b.s;
+  b.at.start(b.c, b.s, 1);
+  for (int i = 0; i < 6000 && b.at.running(); i++) b.tick();  // into the D phase
+  CHECK(b.at.running());
+  b.at.abort(b.c, b.s, "DIBATALKAN");
+  CHECK(!b.at.running()); CHECK(!b.at.finished());
+  CHECK(b.s.rate_rp_p == before.rate_rp_p && b.s.rate_rp_i == before.rate_rp_i && b.s.rate_rp_d == before.rate_rp_d);
+  CHECK(b.s.angle_p == before.angle_p);
+  CHECK(b.c.pid(0).d == before.rate_rp_d);
+  CHECK(std::strstr(b.at.state(), "DIBATALKAN") != nullptr);
+}
+
+TEST(autotune_tilt_aborts) {
+  AtBench b; b.hover();
+  const Settings before = b.s;
+  b.at.start(b.c, b.s, 1);
+  for (int i = 0; i < 2000; i++) b.tick();
+  // shove it toward the stop over 100 ms (a single huge kick would clip the +-500 dps gyro)
+  for (int i = 0; i < 500 && b.at.running(); i++) { if (i < 100) b.rig.push(0, 40); b.tick(); }
+  CHECK(!b.at.running()); CHECK(std::strstr(b.at.state(), "MIRING") != nullptr);
+  CHECK(b.s.rate_rp_d == before.rate_rp_d);
+}
+
+TEST(autotune_needs_level) {
+  AtBench b; b.hover();
+  b.rig.noise = 40;  // shaking: never quiet for 0.5 s
+  b.at.start(b.c, b.s, 1);
+  for (int i = 0; i < 10500 && b.at.running(); i++) b.tick();
+  CHECK(!b.at.running()); CHECK(std::strstr(b.at.state(), "TIDAK STABIL") != nullptr);
+}
+
+TEST(autotune_gain_growth_capped) {
+  AtBench b; b.hover();
+  const float p0 = b.s.rate_rp_p, d0 = b.s.rate_rp_d;
+  b.at.start(b.c, b.s, 1);
+  for (int i = 0; i < 400000 && b.at.running(); i++) b.tick();
+  CHECK(b.at.finished());
+  CHECK(b.s.rate_rp_p <= 3 * p0 + 1e-4f); CHECK(b.s.rate_rp_d <= 4 * d0 + 1e-5f);
+  CHECK(b.s.angle_p <= 1.5f * 3 + 1e-4f);  // rig: angle_p 4 with stiff rate gains oscillated
+}
+
+TEST(autotune_disarm_aborts) {
+  AtBench b; b.hover(); const Settings before = b.s;
+  b.at.start(b.c, b.s, 1);
+  for (int i = 0; i < 3000; i++) b.tick();
+  b.c.cmdKill(); b.tick();
+  CHECK(!b.at.running()); CHECK(b.s.rate_rp_d == before.rate_rp_d);
+}
