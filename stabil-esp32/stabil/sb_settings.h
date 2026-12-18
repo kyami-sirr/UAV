@@ -36,6 +36,7 @@ namespace sb {
   X(F, esc_rate_hz, 490, 50, 490) \
   X(F, tilt_disarm_deg, 35, 10, 60) \
   X(F, max_arm_s, 120, 10, 600) \
+  X(F, link_timeout_ms, 500, 200, 2000) \
   X(F, acc_off_x, 0, -0.5, 0.5) \
   X(F, acc_off_y, 0, -0.5, 0.5) \
   X(F, acc_off_z, 0, -0.5, 0.5) \

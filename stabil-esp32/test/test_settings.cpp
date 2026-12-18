@@ -3,7 +3,7 @@
 #include "sb_settings.h"
 using namespace sb;
 
-TEST(settings_count) { CHECK(settingsCount() == 35); }
+TEST(settings_count) { CHECK(settingsCount() == 36); }
 
 TEST(settings_defaults_are_rig_tuned) {
   Settings s; settingsDefaults(&s);
@@ -24,6 +24,7 @@ TEST(armed_locked) {
   CHECK(settingIsArmedLocked("gyro_lpf_hz")); CHECK(settingIsArmedLocked("dyn_notch_q"));
   CHECK(settingIsArmedLocked("motor_max_us")); CHECK(settingIsArmedLocked("esc_rate_hz"));
   CHECK(settingIsArmedLocked("acc_off_x")); CHECK(settingIsArmedLocked("max_arm_s"));
+  CHECK(settingIsArmedLocked("link_timeout_ms"));
   CHECK(!settingIsArmedLocked("rate_rp_p")); CHECK(!settingIsArmedLocked("angle_p"));
   CHECK(!settingIsArmedLocked("hover_thr_us"));
 }

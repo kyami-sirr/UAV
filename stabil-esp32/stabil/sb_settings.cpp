@@ -103,7 +103,7 @@ bool settingGet(const Settings& s, const char* name, char* out, int outlen) {
 }
 
 bool settingIsArmedLocked(const char* name) {
-  static const char* const kExact[] = {"gyro_lpf_hz", "dterm_lpf_hz", "acc_lpf_hz", "esc_rate_hz", "tilt_disarm_deg", "max_arm_s"};
+  static const char* const kExact[] = {"gyro_lpf_hz", "dterm_lpf_hz", "acc_lpf_hz", "esc_rate_hz", "tilt_disarm_deg", "max_arm_s", "link_timeout_ms"};
   static const char* const kPrefix[] = {"dyn_notch_", "motor_", "acc_off_"};
   for (const char* n : kExact) if (std::strcmp(name, n) == 0) return true;
   for (const char* p : kPrefix) if (std::strncmp(name, p, std::strlen(p)) == 0) return true;

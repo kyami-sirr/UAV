@@ -1,7 +1,11 @@
 // Stabil: rig stabiliser for the F450 (ESP32). Laptop-only control over USB; no RC, no navigation.
 // Core 1 (Arduino loop): MPU read -> sb::Core::step -> CLI tick -> ESCs, every 1000 us.
-// Core 0 (core0Task): Serial RX line assembly and Serial TX drain. Core 1 never touches Serial.
+// Core 0 (core0Task): Serial RX line assembly, Serial TX drain mirrored to ESP-NOW, beacons. Core 1 never touches Serial.
+// ESP-NOW: a ground bridge (ground/ground.ino) pairs on our beacon; its lines arrive like USB lines.
+#include <WiFi.h>
 #include <atomic>
+#include <esp_now.h>
+#include <esp_wifi.h>
 #include <esp_heap_caps.h>
 #include <string.h>
 #include "hal_board.h"
@@ -10,6 +14,7 @@
 #include "sb_autotune.h"
 #include "sb_cli.h"
 #include "sb_core.h"
+#include "sb_link.h"
 #include "sb_log.h"
 
 static const char* VERSION = "Stabil v0.1";
@@ -48,6 +53,7 @@ static void ringDrain() {
     if (n > RING - off) n = RING - off;
     if (n > room) n = room;
     Serial.write((const uint8_t*)&ring[off], n);
+    espnowMirror(&ring[off], n);
     t += n;
     ring_tail.store(t, std::memory_order_release);
   }
@@ -67,6 +73,75 @@ static void putLineWait(const char* s) {  // log dump only (disarmed): waits for
   char b[100];
   int n = snprintf(b, sizeof b, "%s\n", s);
   while (!ringPut(b, n)) delay(1);
+}
+
+// ---- ESP-NOW (callbacks run in the WiFi task on core 0) ----
+static const uint8_t BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+static uint8_t ground_mac[6];
+static std::atomic<bool> ground_paired{false}, ground_new{false};
+static std::atomic<uint32_t> link_last_ms{0};
+static bool espnow_ok = false;
+static uint8_t tx_seq = 0;
+static uint8_t out_buf[sb::kLinkMaxPayload];
+static int out_n = 0;
+static uint32_t out_ms = 0;
+
+static void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int n) {
+  sb::LinkType t; uint8_t seq; const uint8_t* p; int len;
+  if (!sb::linkDecode(data, n, &t, &seq, &p, &len) || t == sb::LinkType::Out || t == sb::LinkType::Beacon) return;
+  if (!ground_paired.load()) {  // first ground station wins until reboot
+    memcpy(ground_mac, info->src_addr, 6);
+    esp_now_peer_info_t peer = {};
+    memcpy(peer.peer_addr, ground_mac, 6);
+    peer.channel = 1;
+    peer.encrypt = false;
+    esp_now_add_peer(&peer);
+    ground_paired = true; ground_new = true;
+  } else if (memcmp(info->src_addr, ground_mac, 6) != 0) {
+    return;
+  }
+  link_last_ms = millis();
+  if (t == sb::LinkType::Line && len > 0) {
+    char line[CMD_MAX + 1];
+    int k = len < CMD_MAX ? len : CMD_MAX;
+    memcpy(line, p, k);
+    while (k > 0 && (line[k - 1] == '\n' || line[k - 1] == '\r')) k--;
+    line[k] = 0;
+    if (k > 0 && xQueueSend(rx_queue, line, 0) != pdTRUE) rx_lost++;
+  }
+}
+
+static void espnowFlush() {
+  if (out_n == 0) return;
+  if (ground_paired.load()) {
+    uint8_t f[4 + sb::kLinkMaxPayload];
+    int n = sb::linkEncode(sb::LinkType::Out, tx_seq++, out_buf, out_n, f, sizeof f);
+    esp_now_send(ground_mac, f, n);  // best effort: a lost chunk only loses text
+  }
+  out_n = 0;
+  out_ms = millis();
+}
+
+static void espnowMirror(const char* s, uint32_t n) {
+  if (!espnow_ok || !ground_paired.load()) return;
+  for (uint32_t i = 0; i < n; i++) {
+    out_buf[out_n++] = (uint8_t)s[i];
+    if (out_n == sb::kLinkMaxPayload) espnowFlush();
+  }
+}
+
+static void espnowBegin() {
+  WiFi.mode(WIFI_STA);
+  esp_wifi_set_ps(WIFI_PS_NONE);
+  esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
+  if (esp_now_init() != ESP_OK) return;
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, BCAST, 6);
+  peer.channel = 1;
+  peer.encrypt = false;
+  esp_now_add_peer(&peer);
+  esp_now_register_recv_cb(onRecv);
+  espnow_ok = true;
 }
 
 static bool saveHook(const sb::Settings& s) { return storageSaveSettings(s); }
@@ -89,6 +164,14 @@ static void core0Task(void*) {
       else overlong = true;
     }
     ringDrain();
+    if (out_n > 0 && millis() - out_ms >= 10) espnowFlush();  // small text goes out within 10 ms
+    static uint32_t beacon_ms = 0;
+    if (espnow_ok && millis() - beacon_ms >= 1000) {  // ground stations pair on this
+      beacon_ms = millis();
+      uint8_t f[8];
+      int n = sb::linkEncode(sb::LinkType::Beacon, 0, nullptr, 0, f, sizeof f);
+      esp_now_send(BCAST, f, n);
+    }
     vTaskDelay(1);  // lets IDLE0 run (task watchdog)
   }
 }
@@ -121,6 +204,9 @@ void setup() {
 
   core.init(settings);
   rx_queue = xQueueCreate(4, CMD_MAX + 1);
+  espnowBegin();
+  Serial.printf("ESP-NOW %s, MAC drone %s, kanal 1. Failsafe: armed + tautan hilang > %.0f ms -> motor mati.\n",
+                espnow_ok ? "aktif" : "GAGAL", WiFi.macAddress().c_str(), settings.link_timeout_ms);
   xTaskCreatePinnedToCore(core0Task, "sb_core0", 4096, nullptr, 1, nullptr, 0);
   Serial.println("# KALIBRASI GYRO, JANGAN DIGERAKKAN");
 }
@@ -142,6 +228,14 @@ void loop() {
   cli.tick(core, settings, autotune, bb, hooks, sink, &out);
   motorsWrite(out.motor_us);
   digitalWrite(PIN_LED, core.armed());
+
+  static sb::LinkWatch link;
+  if (ground_paired.load()) link.heard(link_last_ms.load());
+  if (ground_new.exchange(false)) sink.w(nullptr, "# GROUND ESP-NOW TERHUBUNG");
+  if (link.lost(millis(), core.armed(), (uint32_t)settings.link_timeout_ms)) {
+    core.cmdDisarm("TAUTAN HILANG");
+    sink.w(nullptr, "# DISARM: TAUTAN ESP-NOW HILANG");
+  }
 
   if (!cal_said && core.calibDone()) { cal_said = true; sink.w(nullptr, "# KALIBRASI GYRO SELESAI"); }
 

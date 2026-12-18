@@ -6,6 +6,7 @@ SRCS      = $(CORE) $(wildcard test_*.cpp) $(wildcard sim/*.cpp)
 
 all: run_tests
 	./run_tests
+	cmp ../stabil/sb_link.h ../ground/sb_link.h && cmp ../stabil/sb_link.cpp ../ground/sb_link.cpp
 
 run_tests: $(SRCS) $(HDRS)
 	$(CXX) $(BASE) -fsanitize=address,undefined $(SRCS) -o $@
