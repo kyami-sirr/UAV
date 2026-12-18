@@ -1,24 +1,10 @@
 #include <cmath>
 #include <cstring>
 #include "check.h"
-#include "rig.h"
+#include "bench.h"
 #include "sb_core.h"
 using namespace sb;
 
-struct Bench {
-  Settings s; Core c; RigSim rig; CoreOut out{}; uint32_t t_us = 0;
-  explicit Bench(float roll0 = 0, float pitch0 = 0, uint32_t seed = 1) : rig(seed) {
-    settingsDefaults(&s); c.init(s); rig.reset(roll0, pitch0);
-    for (auto& m : out.motor_us) m = 1000;
-  }
-  void tick() {
-    CoreIn in{}; rig.imuRaw(in.acc_raw, in.gyr_raw); in.imu_ok = true; in.t_us = t_us;
-    c.step(in, &out); rig.step(0.001f, out.motor_us); t_us += 1000;
-  }
-  void run(int ms) { for (int i = 0; i < ms; i++) tick(); }
-  void calibrate() { for (int i = 0; i < 20000 && !c.calibDone(); i++) tick(); CHECK(c.calibDone()); }
-  bool arm() { char why[64] = ""; bool ok = c.cmdArm(why, sizeof why); if (!ok) std::printf("  arm refused: %s\n", why); return ok; }
-};
 
 struct Stats { float rms_r, rms_p, max_r, max_p; };
 static Stats measure(Bench& b, int ms) {

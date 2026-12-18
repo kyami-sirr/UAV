@@ -24,6 +24,16 @@ void Core::init(const Settings& s) {
   alpf_[0].reset(0); alpf_[1].reset(0); alpf_[2].reset(-1);
 }
 
+void Core::reconfigure(const Settings& s) {
+  if (armed_) return;
+  const GyroCal cal = cal_;
+  const Ahrs ahrs = ahrs_;
+  const Telemetry t = t_;
+  init(s);
+  cal_ = cal; ahrs_ = ahrs;  // ahrs_ points at this->s_, which init() just refreshed
+  t_ = t;
+}
+
 void Core::setGainsLive(const Settings& s) {
   s_.angle_p = s.angle_p; s_.max_rate_rp = s.max_rate_rp; s_.max_rate_y = s.max_rate_y;
   s_.rate_rp_p = s.rate_rp_p; s_.rate_rp_i = s.rate_rp_i; s_.rate_rp_d = s.rate_rp_d; s_.rate_rp_ff = s.rate_rp_ff;

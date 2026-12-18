@@ -29,6 +29,7 @@ struct Telemetry {
 class Core {
  public:
   void init(const Settings& s);
+  void reconfigure(const Settings& s);  // disarmed only: filters/limits/offsets, keeps the gyro calibration
   void step(const CoreIn& in, CoreOut* out);
   bool cmdArm(char* why, int n);
   void cmdDisarm(const char* reason);
@@ -38,6 +39,7 @@ class Core {
   void setRateOverride(int axis, float dps, bool on);
   void setSessionArmLimit(float s) { arm_limit_s_ = s; }  // this arm session only (autotune); reset at arm
   const Telemetry& t() const { return t_; }
+  bool armed() const { return armed_; }  // current; t().armed is as of the last step
   bool calibDone() const { return cal_.done(); }
   bool calibFailed() const { return cal_.failed(); }
   RatePid& pid(int axis) { return pid_[axis]; }
