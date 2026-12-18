@@ -66,9 +66,8 @@ TEST(autotune_tilt_aborts) {
 
 TEST(autotune_needs_level) {
   AtBench b; b.hover();
-  b.rig.noise = 40;  // shaking: never quiet for 0.5 s
   b.at.start(b.c, b.s, 1);
-  for (int i = 0; i < 10500 && b.at.running(); i++) b.tick();
+  for (int i = 0; i < 10500 && b.at.running(); i++) { if (i % 300 == 0) b.rig.push(0, 80); b.tick(); }  // knocked every 0.3 s
   CHECK(!b.at.running()); CHECK(std::strstr(b.at.state(), "TIDAK STABIL") != nullptr);
 }
 
@@ -122,4 +121,19 @@ TEST(autotune_no_rest_when_off_zero) {
   bool rested = false;
   for (int k = 0; k < 400000 && b.at.running(); k++) { b.tick(); if (std::strstr(b.at.state(), "ISTIRAHAT")) rested = true; }
   CHECK(!rested); CHECK(b.at.finished());
+}
+
+TEST(autotune_tolerates_motor_vibration) {
+  // real rig: a 92 Hz tone survives the filters and puts single gyro samples over 10 dps while the drone is still
+  AtBench b; b.s.gyro_lpf_hz = 60; b.s.dterm_lpf_hz = 30; b.s.dyn_notch_on = 0; b.c.init(b.s);
+  b.rig.vib_hz = 92; b.rig.vib_amp = 25;  // filtered p99 ~15-25 dps as measured on the rig
+  b.hover();
+  int over = 0;
+  for (int i = 0; i < 1000; i++) { b.tick(); if (std::fabs(b.c.t().gyro_f[2]) > 10 || std::fabs(b.c.t().gyro_f[0]) > 10) over++; }
+  CHECK(over > 100);  // the vibration really is there
+  b.at.start(b.c, b.s, 1);
+  for (int i = 0; i < 400000 && b.at.running(); i++) b.tick();
+  std::printf("  vibration: P %.3f D %.4f (%s)\n", b.s.rate_rp_p, b.s.rate_rp_d, b.at.state());
+  CHECK(b.at.finished());
+  CHECK(b.s.rate_rp_p >= 2.0f);  // noise must not read as overshoot and talk the gains down
 }

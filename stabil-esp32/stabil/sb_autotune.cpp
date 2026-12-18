@@ -6,7 +6,7 @@
 
 namespace sb {
 
-static const float kDt = 0.001f, kWindow = 0.3f, kLevelDeg = 3, kLevelRate = 10, kAbortDeg = 15;
+static const float kDt = 0.001f, kWindow = 0.3f, kLevelDeg = 3, kLevelRate = 15, kAbortDeg = 15;
 static const int kTwitches = 4, kMaxRounds = 12;
 static const char* const kAxis[3] = {"ROLL", "PITCH", "YAW"};
 
@@ -68,6 +68,11 @@ void Autotune::step(Core& c, Settings& s) {
   if (state_ == St::Idle) return;
   const Telemetry& t = c.t();
   if (!t.armed) { abort(c, s, "DISARM"); return; }
+  const float k5 = 1 - std::exp(-2 * 3.14159265f * 5 * kDt);
+  for (int i = 0; i < 3; i++) calm_[i] += k5 * (t.gyro_f[i] - calm_[i]);
+  const float k25 = 1 - std::exp(-2 * 3.14159265f * 25 * kDt);
+  const int ax = axis_ >= 0 && axis_ < 3 ? axis_ : 0;
+  meas1_ += k25 * (t.gyro_f[ax] - meas1_); meas_ += k25 * (meas1_ - meas_);
 
   if (state_ == St::Rest) {  // rest time counts once the motors have actually stopped
     if (t.thr <= 1000.5f) rest_s_ += kDt;
@@ -104,8 +109,8 @@ void Autotune::step(Core& c, Settings& s) {
     }
     wait_s_ += kDt;
     const bool level = std::fabs(t.roll) < kLevelDeg && std::fabs(t.pitch) < kLevelDeg &&
-                       std::fabs(t.gyro_f[0]) < kLevelRate && std::fabs(t.gyro_f[1]) < kLevelRate &&
-                       std::fabs(t.gyro_f[2]) < kLevelRate;
+                       std::fabs(calm_[0]) < kLevelRate && std::fabs(calm_[1]) < kLevelRate &&
+                       std::fabs(calm_[2]) < kLevelRate;
     level_s_ = level ? level_s_ + kDt : 0;
     if (wait_s_ > 10) { abort(c, s, "TIDAK STABIL"); return; }
     if (level_s_ >= 0.5f) {
@@ -117,7 +122,7 @@ void Autotune::step(Core& c, Settings& s) {
 
   // Twitch: step held for at_step_ms, response recorded for kWindow
   tw_s_ += kDt;
-  const float r = t.gyro_f[axis_], stp = stepDps();
+  const float r = meas_, stp = stepDps();
   if (r > peak_) { peak_ = r; min_after_ = r; }
   else if (tw_s_ * 1000 < saved_.at_step_ms) min_after_ = std::fmin(min_after_, r);
   if (rise_s_ == 0 && r >= 0.63f * stp) rise_s_ = tw_s_;

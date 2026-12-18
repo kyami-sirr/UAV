@@ -33,7 +33,8 @@ class Autotune {
   int axis_ = 0, round_ = 0, twitch_ = 0;
   float p_ = 0, d_ = 0, good_p_ = 0, good_d_ = 0, p_cap_ = 0, d_cap_ = 0;
   float wait_s_ = 0, level_s_ = 0, tw_s_ = 0;
-  float on_s_ = 0, rest_s_ = 0, resume_thr_ = 0;  // motor cooling: at_on_s running, at_off_s stopped
+  float on_s_ = 0, rest_s_ = 0, resume_thr_ = 0;
+  float calm_[3] = {}, meas1_ = 0, meas_ = 0;  // meas: twitch axis through 2x PT1 25 Hz, motor vibration out  // gyro_f smoothed at 5 Hz: is the drone moving, ignoring motor vibration  // motor cooling: at_on_s running, at_off_s stopped
   float peak_ = 0, min_after_ = 0, rise_s_ = 0;
   float peaks_[4], bounces_[4], rises_[4];
   float rise_good_ = 0.05f;
