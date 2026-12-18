@@ -18,7 +18,7 @@ class Autotune {
   float result(int axis, int which /*0 P, 1 I, 2 D*/) const { return res_[axis][which]; }
 
  private:
-  enum class St : uint8_t { Idle, WaitLevel, Twitch };
+  enum class St : uint8_t { Idle, WaitLevel, Twitch, Rest, Warn };
   enum class Ph : uint8_t { D, P };
   void beginAxis(Core& c, Settings& s);
   void endAxis(Core& c, Settings& s);
@@ -33,6 +33,7 @@ class Autotune {
   int axis_ = 0, round_ = 0, twitch_ = 0;
   float p_ = 0, d_ = 0, good_p_ = 0, good_d_ = 0, p_cap_ = 0, d_cap_ = 0;
   float wait_s_ = 0, level_s_ = 0, tw_s_ = 0;
+  float on_s_ = 0, rest_s_ = 0, resume_thr_ = 0;  // motor cooling: at_on_s running, at_off_s stopped
   float peak_ = 0, min_after_ = 0, rise_s_ = 0;
   float peaks_[4], bounces_[4], rises_[4];
   float rise_good_ = 0.05f;

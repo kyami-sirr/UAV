@@ -26,7 +26,9 @@ void Autotune::start(Core& c, Settings& s, uint8_t mask) {
   saved_ = s; mask_ = mask & 7; finished_ = false; done_rp_ = false; angle_rp_ = 0;
   for (auto& r : res_) r[0] = r[1] = r[2] = 0;
   axis_ = -1;
-  c.setSessionArmLimit(std::fmax(s.max_arm_s, 600.f));  // three axes take minutes; kill/any byte still stop it
+  // three axes take minutes, doubled by cooling rests; kill/any byte still stop it
+  c.setSessionArmLimit(std::fmax(s.max_arm_s, s.at_off_s > 0 ? 1800.f : 600.f));
+  on_s_ = 0;
   state_ = St::WaitLevel;
   for (axis_ = 0; axis_ < 3 && !(mask_ & (1 << axis_)); axis_++) {}
   if (axis_ >= 3) { state_ = St::Idle; say("tidak ada sumbu"); return; }
@@ -66,9 +68,40 @@ void Autotune::step(Core& c, Settings& s) {
   if (state_ == St::Idle) return;
   const Telemetry& t = c.t();
   if (!t.armed) { abort(c, s, "DISARM"); return; }
+
+  if (state_ == St::Rest) {  // rest time counts once the motors have actually stopped
+    if (t.thr <= 1000.5f) rest_s_ += kDt;
+    if (rest_s_ >= saved_.at_off_s) {
+      state_ = St::Warn; rest_s_ = 0;
+      c.restAt(saved_.motor_idle_us - 1);  // just below idle: all motors equal, no control kick while leaning
+      say("AWAS: motor akan menyala lagi (aba-aba putar pelan)");
+    }
+    return;
+  }
+  if (state_ == St::Warn) {  // slow spin at idle for 2 s, stop for 1.5 s, then back to hover
+    rest_s_ += kDt;
+    if (rest_s_ >= 3.5f) {
+      c.setThrottleTarget(resume_thr_);
+      state_ = St::WaitLevel; wait_s_ = level_s_ = 0; on_s_ = 0;
+      say("%s lanjut (P %.3f D %.4f)", kAxis[axis_], p_, d_);
+    } else if (rest_s_ >= 2.0f) {
+      c.rest();
+    }
+    return;
+  }
+
+  // still spinning up after a rest: the drone may lean on the rig stop until control has thrust
+  if (state_ == St::WaitLevel && t.thr < c.thrTarget() - 1) { wait_s_ = level_s_ = 0; return; }
   if (std::fmax(std::fabs(t.roll), std::fabs(t.pitch)) > kAbortDeg) { abort(c, s, "MIRING"); return; }
+  on_s_ += kDt;
 
   if (state_ == St::WaitLevel) {
+    if (saved_.at_off_s > 0 && on_s_ >= saved_.at_on_s) {  // only between twitches, measurements kept
+      resume_thr_ = c.thrTarget(); rest_s_ = 0; state_ = St::Rest;
+      c.rest();
+      say("ISTIRAHAT %.0f s: motor berhenti pelan untuk mendinginkan, lalu menyala lagi dengan aba-aba", saved_.at_off_s);
+      return;
+    }
     wait_s_ += kDt;
     const bool level = std::fabs(t.roll) < kLevelDeg && std::fabs(t.pitch) < kLevelDeg &&
                        std::fabs(t.gyro_f[0]) < kLevelRate && std::fabs(t.gyro_f[1]) < kLevelRate &&

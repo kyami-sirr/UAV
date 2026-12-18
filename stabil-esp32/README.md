@@ -39,6 +39,8 @@ save             simpan gain ke flash (hanya saat disarm)
 ```
 Batas aman autotune: satu kali jalan, P naik paling banyak 3×, D 4×, dan `angle_p` 1,5×. Jalankan lagi kalau ingin lebih jauh.
 
+Supaya motor tidak panas, autotune jalan `at_on_s` 30 detik lalu istirahat `at_off_s` 30 detik (motor turun pelan sampai diam, tetap armed). Sebelum menyala lagi ada aba-aba: motor berputar pelan 2 detik, diam 1,5 detik, lalu naik pelan ke hover. `set at_off_s 0` = tanpa istirahat. Dengan istirahat, batas armed sesi autotune 30 menit.
+
 Perintah lain: `help`, `status`, `set/get/dump/defaults`, `calib level`, `motor test <1-4|all> <us> <s>` (≤1300 µs, ≤5 s, tanpa baling-baling), `tele <hz>|off`, `log start`, `log dump`.
 
 ## Mengukur (blackbox)

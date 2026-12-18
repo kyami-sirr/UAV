@@ -134,6 +134,7 @@ void Core::step(const CoreIn& in, CoreOut* out) {
     const uint16_t u = (uint16_t)std::lround(thr_);
     for (int i = 0; i < 4; i++) { out->motor_us[i] = u; t_.m[i] = u; t_.sp[i % 3] = t_.pid[i % 3] = 0; }
     for (RatePid& p : pid_) p.reset();
+    yaw_target_ = ahrs_.headingDeg() * DEG2RAD;  // no yaw jump when control resumes
     t_.thr = thr_;
     return;
   }

@@ -35,6 +35,10 @@ class Core {
   void cmdDisarm(const char* reason);
   void cmdKill() { cmdDisarm("KILL"); }
   void setThrottleTarget(float us);  // ramps at thr_ramp_us_s
+  // stay armed, ramp to a level below idle where all motors get the same value and nothing is controlled
+  void rest() { restAt(1000); }
+  void restAt(float us) { thr_target_ = constrainf(us, 1000, s_.motor_idle_us - 1); }
+  float thrTarget() const { return thr_target_; }
   void setGainsLive(const Settings& s);  // gains only, keeps the I-terms
   void setRateOverride(int axis, float dps, bool on);
   void setSessionArmLimit(float s) { arm_limit_s_ = s; }  // this arm session only (autotune); reset at arm

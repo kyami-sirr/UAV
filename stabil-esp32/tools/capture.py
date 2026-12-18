@@ -23,7 +23,7 @@ def main():
     s.port, s.baudrate, s.timeout = a.port, 115200, 0.05
     s.dtr = s.rts = False  # RTS/DTR high holds the ESP32 in reset
     s.open()
-    out = []
+    log = open(a.out, "w") if a.out else None  # written as it arrives: an interrupted run keeps its log
 
     def drain(secs):
         end = time.time() + secs
@@ -31,7 +31,9 @@ def main():
             d = s.read(4096)
             if d:
                 t = d.decode(errors="replace")
-                out.append(t)
+                if log:
+                    log.write(t)
+                    log.flush()
                 sys.stdout.write(t)
                 sys.stdout.flush()
                 if "BBX END" in t:  # a dump just finished: nothing more to wait for
@@ -43,11 +45,12 @@ def main():
             drain(float(c[6:]))
             continue
         print(f"\n>>> {c}")
+        if log:
+            log.write(f"\n>>> {c}\n")
         s.write((c + "\n").encode())
         drain(1.0)
-    if a.out:
-        with open(a.out, "w") as f:
-            f.write("".join(out))
+    if log:
+        log.close()
     s.close()
 
 

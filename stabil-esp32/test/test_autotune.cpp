@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include "check.h"
@@ -87,4 +88,38 @@ TEST(autotune_disarm_aborts) {
   for (int i = 0; i < 3000; i++) b.tick();
   b.c.cmdKill(); b.tick();
   CHECK(!b.at.running()); CHECK(b.s.rate_rp_d == before.rate_rp_d);
+}
+
+TEST(autotune_rests_with_warning) {
+  AtBench b; b.s.at_on_s = 10; b.s.at_off_s = 3; b.hover();
+  b.at.start(b.c, b.s, 7);
+  int i = 0;
+  while (i < 60000 && !std::strstr(b.at.state(), "ISTIRAHAT")) { b.tick(); i++; }
+  CHECK(std::strstr(b.at.state(), "ISTIRAHAT") != nullptr);
+  CHECK(i >= 10000);  // runs at_on_s before the first rest
+  for (int k = 0; k < 4000; k++) b.tick();  // 3 s ramp down 1300 -> 1000 at 100 us/s
+  for (int m = 0; m < 4; m++) CHECK(b.out.motor_us[m] == 1000);
+  CHECK(b.c.armed()); CHECK(b.at.running());
+  for (int k = 0; k < 1900; k++) b.tick();  // stopped at ~3 s; at_off_s counts from there, so still resting
+  for (int m = 0; m < 4; m++) CHECK(b.out.motor_us[m] == 1000);
+  i = 0;
+  while (i < 2000 && !std::strstr(b.at.state(), "AWAS")) { b.tick(); i++; }
+  CHECK(std::strstr(b.at.state(), "AWAS") != nullptr);
+  int mx = 0; bool back_to_stop = false;
+  for (int k = 0; k < 3400; k++) {  // warning pulse: slow spin at idle, then stop
+    b.tick();
+    for (int m = 0; m < 4; m++) mx = std::max(mx, (int)b.out.motor_us[m]);
+    if (mx >= 1090 && b.out.motor_us[0] <= 1001) back_to_stop = true;
+  }
+  CHECK(mx >= 1090 && mx < 1100); CHECK(back_to_stop);
+  for (int k = 0; k < 600000 && b.at.running(); k++) b.tick();
+  CHECK(b.at.finished());
+}
+
+TEST(autotune_no_rest_when_off_zero) {
+  AtBench b; b.s.at_on_s = 10; b.s.at_off_s = 0; b.hover();
+  b.at.start(b.c, b.s, 7);
+  bool rested = false;
+  for (int k = 0; k < 400000 && b.at.running(); k++) { b.tick(); if (std::strstr(b.at.state(), "ISTIRAHAT")) rested = true; }
+  CHECK(!rested); CHECK(b.at.finished());
 }

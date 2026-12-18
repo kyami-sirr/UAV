@@ -42,7 +42,9 @@ namespace sb {
   X(F, acc_off_y, 0, -0.5, 0.5) \
   X(F, acc_off_z, 0, -0.5, 0.5) \
   X(F, at_step_dps, 60, 20, 150) \
-  X(F, at_step_ms, 120, 50, 300)
+  X(F, at_step_ms, 120, 50, 300) \
+  X(F, at_on_s, 30, 10, 120) \
+  X(F, at_off_s, 30, 0, 120)
 
 #define SB_T_F float
 #define SB_T_I32 int32_t
