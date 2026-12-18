@@ -24,6 +24,7 @@ class Cli {
   void finishHold(Core& c, TextSink& o, const char* why);
   int hold_ms_ = 0, hold_total_ = 0, settle_ms_ = 0, mt_ms_ = 0, mt_mask_ = 0, tele_every_ = 0, tele_cnt_ = 0;
   uint16_t mt_us_ = 1000;
+  float mt_now_ = 1000;
   double sr_ = 0, sp_ = 0;
   float mr_ = 0, mp_ = 0, nsum_[2] = {0, 0};
   int n_ = 0;

@@ -33,6 +33,7 @@ namespace sb {
   X(F, motor_idle_us, 1100, 1000, 1300) \
   X(F, motor_max_us, 1600, 1300, 1700) \
   X(F, hover_thr_us, 1300, 1100, 1600) \
+  X(F, thr_ramp_us_s, 100, 20, 300) \
   X(F, esc_rate_hz, 490, 50, 490) \
   X(F, tilt_disarm_deg, 35, 10, 60) \
   X(F, max_arm_s, 120, 10, 600) \

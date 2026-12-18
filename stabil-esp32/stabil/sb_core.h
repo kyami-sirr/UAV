@@ -34,7 +34,7 @@ class Core {
   bool cmdArm(char* why, int n);
   void cmdDisarm(const char* reason);
   void cmdKill() { cmdDisarm("KILL"); }
-  void setThrottleTarget(float us);
+  void setThrottleTarget(float us);  // ramps at thr_ramp_us_s
   void setGainsLive(const Settings& s);  // gains only, keeps the I-terms
   void setRateOverride(int axis, float dps, bool on);
   void setSessionArmLimit(float s) { arm_limit_s_ = s; }  // this arm session only (autotune); reset at arm

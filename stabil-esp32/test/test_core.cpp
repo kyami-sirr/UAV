@@ -78,7 +78,7 @@ TEST(arm_refused_when_imu_failed) {
 }
 
 TEST(nan_gyro_held) {
-  Bench b; b.calibrate(); CHECK(b.arm()); b.c.setThrottleTarget(b.s.hover_thr_us); b.run(500);
+  Bench b; b.calibrate(); CHECK(b.arm()); b.c.setThrottleTarget(b.s.hover_thr_us); b.run(2500);  // past spin-up
   b.c.injectGyroForTest(NAN); b.tick();
   for (int i = 0; i < 4; i++) CHECK(b.out.motor_us[i] >= 1100 && b.out.motor_us[i] <= 1600);
   CHECK(b.c.t().bad_samples == 1);
@@ -87,4 +87,16 @@ TEST(nan_gyro_held) {
 TEST(disarmed_outputs_1000) {
   Bench b; b.calibrate(); b.run(10);
   for (int i = 0; i < 4; i++) CHECK(b.out.motor_us[i] == 1000);
+}
+
+TEST(arm_spins_up_gradually) {
+  Bench b; b.calibrate(); CHECK(b.arm());
+  b.c.setThrottleTarget(b.s.hover_thr_us);
+  b.tick();
+  for (int i = 0; i < 4; i++) CHECK(b.out.motor_us[i] <= 1002);  // no jump to idle at arm
+  b.run(499);
+  for (int i = 0; i < 4; i++) CHECK(b.out.motor_us[i] >= 1040 && b.out.motor_us[i] <= 1060);
+  int ms = 500;
+  while (b.c.t().thr < b.s.hover_thr_us - 0.5f && ms < 10000) { b.tick(); ms++; }
+  CHECK(ms >= 2900 && ms <= 3100);  // 1000 -> 1300 at 100 us/s
 }

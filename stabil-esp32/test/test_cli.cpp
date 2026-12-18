@@ -56,8 +56,8 @@ TEST(motor_test_limits) {
   CHECK(starts(b.cmd("motor test 1 1400 2"), "ERR"));
   CHECK(starts(b.cmd("motor test 1 1150 6"), "ERR"));
   CHECK(starts(b.cmd("motor test 2 1150 1"), "OK"));
-  b.tick(); CHECK(b.out.motor_us[1] == 1150 && b.out.motor_us[0] == 1000);
-  b.run(1100); CHECK(b.out.motor_us[1] == 1000);
+  b.run(600); CHECK(b.out.motor_us[1] > 1000 && b.out.motor_us[1] <= 1150 && b.out.motor_us[0] == 1000);
+  b.run(500); CHECK(b.out.motor_us[1] == 1000);
 }
 
 TEST(line_aborts_autotune) {
@@ -106,4 +106,12 @@ TEST(save_and_log_dump_refused_when_armed) {
   CliBench b; b.calibrate(); b.cmd("arm"); g_saved = false;
   CHECK(starts(b.cmd("save"), "ERR")); CHECK(!g_saved);  // NVS write stalls the loop for tens of ms
   CHECK(starts(b.cmd("log dump"), "ERR"));
+}
+
+TEST(motor_test_ramps_up) {
+  CliBench b; b.calibrate();
+  CHECK(starts(b.cmd("motor test 1 1200 5"), "OK"));
+  b.tick(); CHECK(b.out.motor_us[0] <= 1002);
+  b.run(999); CHECK(b.out.motor_us[0] >= 1095 && b.out.motor_us[0] <= 1105);
+  b.run(1500); CHECK(b.out.motor_us[0] == 1200);
 }

@@ -3,7 +3,7 @@
 #include "sb_settings.h"
 using namespace sb;
 
-TEST(settings_count) { CHECK(settingsCount() == 36); }
+TEST(settings_count) { CHECK(settingsCount() == 37); }
 
 TEST(settings_defaults_are_rig_tuned) {
   Settings s; settingsDefaults(&s);

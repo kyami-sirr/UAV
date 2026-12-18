@@ -9,7 +9,7 @@ Tanpa remote, tanpa navigasi. Kendali lewat laptop, baik dengan kabel USB maupun
 
 ## Keselamatan
 - **Uji tanpa baling-baling dulu** setiap kali firmware atau gain berubah.
-- PWM motor dibatasi maksimal `motor_max_us` 1600 µs.
+- PWM motor dibatasi maksimal `motor_max_us` 1600 µs. Motor selalu naik bertahap, `thr_ramp_us_s` 100 µs per detik (arm: 1000 → idle 1100 dalam 1 s, ke hover 1300 dalam 3 s; `motor test` juga).
 - Motor mati otomatis kalau:
   - drone miring lebih dari 35° (`tilt_disarm_deg`);
   - sudah armed 120 detik (`max_arm_s`);

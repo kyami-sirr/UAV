@@ -58,7 +58,7 @@ void Cli::handle(const char* raw, Core& c, Settings& s, Autotune& at, BlackBox& 
   if (is("kill")) { hold_ms_ = 0; c.cmdKill(); say(o, "OK KILL: motor mati"); return; }
   if (is("disarm")) { hold_ms_ = 0; c.cmdDisarm("PERINTAH"); say(o, "OK disarm"); return; }
   if (is("arm")) {
-    if (c.cmdArm(why, sizeof why)) say(o, "OK ARM: throttle idle, ketik thr <us> atau kill");
+    if (c.cmdArm(why, sizeof why)) say(o, "OK ARM: motor naik pelan ke idle, lalu ketik thr <us> (kill = berhenti)");
     else say(o, "ERR arm ditolak: %s", why);
     return;
   }
@@ -152,7 +152,7 @@ void Cli::handle(const char* raw, Core& c, Settings& s, Autotune& at, BlackBox& 
     const float secs = (float)std::atof(a[4]);
     const int mask = !std::strcmp(a[2], "all") ? 15 : (std::atoi(a[2]) >= 1 && std::atoi(a[2]) <= 4 ? 1 << (std::atoi(a[2]) - 1) : 0);
     if (!mask || us < 1000 || us > 1300 || secs <= 0 || secs > 5) { say(o, "ERR motor test: 1-4|all, 1000..1300 us, maks 5 s"); return; }
-    mt_mask_ = mask; mt_us_ = (uint16_t)us; mt_ms_ = (int)(secs * 1000);
+    mt_mask_ = mask; mt_us_ = (uint16_t)us; mt_ms_ = (int)(secs * 1000); mt_now_ = 1000;
     say(o, "OK motor test %s %d us %.1f s (ketik apa saja untuk berhenti)", a[2], us, secs);
     return;
   }
@@ -208,7 +208,8 @@ void Cli::tick(Core& c, Settings& s, Autotune& at, BlackBox& bb, const CliHooks&
     if (t.armed) mt_ms_ = 0;
     else {
       mt_ms_--;
-      for (int i = 0; i < 4; i++) if (mt_mask_ & (1 << i)) out->motor_us[i] = mt_us_;
+      mt_now_ = std::fmin((float)mt_us_, mt_now_ + s.thr_ramp_us_s * 0.001f);  // gradual, like arming
+      for (int i = 0; i < 4; i++) if (mt_mask_ & (1 << i)) out->motor_us[i] = (uint16_t)std::lround(mt_now_);
     }
   }
 

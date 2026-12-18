@@ -4,7 +4,7 @@
 
 namespace sb {
 
-static const float kDt = 0.001f, kFs = 1000.f, kRamp = 300.f;  // throttle ramp, us per s
+static const float kDt = 0.001f, kFs = 1000.f;
 
 void Core::init(const Settings& s) {
   s_ = s;
@@ -38,7 +38,7 @@ void Core::setGainsLive(const Settings& s) {
   s_.angle_p = s.angle_p; s_.max_rate_rp = s.max_rate_rp; s_.max_rate_y = s.max_rate_y;
   s_.rate_rp_p = s.rate_rp_p; s_.rate_rp_i = s.rate_rp_i; s_.rate_rp_d = s.rate_rp_d; s_.rate_rp_ff = s.rate_rp_ff;
   s_.rate_y_p = s.rate_y_p; s_.rate_y_i = s.rate_y_i; s_.rate_y_d = s.rate_y_d;
-  s_.hover_thr_us = s.hover_thr_us; s_.ahrs_kp = s.ahrs_kp; s_.ahrs_ki = s.ahrs_ki;
+  s_.hover_thr_us = s.hover_thr_us; s_.thr_ramp_us_s = s.thr_ramp_us_s; s_.ahrs_kp = s.ahrs_kp; s_.ahrs_ki = s.ahrs_ki;
   s_.thrust_linear = s.thrust_linear; s_.iterm_limit = s.iterm_limit; s_.at_step_dps = s.at_step_dps; s_.at_step_ms = s.at_step_ms;
   for (int a = 0; a < 2; a++) { pid_[a].setGains(s_.rate_rp_p, s_.rate_rp_i, s_.rate_rp_d, s_.rate_rp_ff); pid_[a].iterm_limit = s_.iterm_limit; }
   pid_[2].setGains(s_.rate_y_p, s_.rate_y_i, s_.rate_y_d, 0); pid_[2].iterm_limit = s_.iterm_limit;
@@ -52,7 +52,7 @@ bool Core::cmdArm(char* why, int n) {
   const float tilt = std::fmax(std::fabs(ahrs_.rollDeg()), std::fabs(ahrs_.pitchDeg()));
   if (tilt > s_.tilt_disarm_deg) return no("terlalu miring");
   armed_ = true; armed_s_ = 0; arm_limit_s_ = s_.max_arm_s;
-  thr_ = s_.motor_idle_us; thr_target_ = s_.motor_idle_us;
+  thr_ = 1000; thr_target_ = s_.motor_idle_us;  // spin up from stopped, never a jump to idle
   yaw_target_ = ahrs_.headingDeg() * DEG2RAD;
   for (RatePid& p : pid_) p.reset();
   for (int i = 0; i < 3; i++) ovr_on_[i] = false;
@@ -128,7 +128,15 @@ void Core::step(const CoreIn& in, CoreOut* out) {
     return;
   }
 
-  thr_ += constrainf(thr_target_ - thr_, -kRamp * kDt, kRamp * kDt);
+  const float ramp = s_.thr_ramp_us_s * kDt;
+  thr_ += constrainf(thr_target_ - thr_, -ramp, ramp);
+  if (thr_ < s_.motor_idle_us) {  // spin-up below idle: equal on all motors, no control yet
+    const uint16_t u = (uint16_t)std::lround(thr_);
+    for (int i = 0; i < 4; i++) { out->motor_us[i] = u; t_.m[i] = u; t_.sp[i % 3] = t_.pid[i % 3] = 0; }
+    for (RatePid& p : pid_) p.reset();
+    t_.thr = thr_;
+    return;
+  }
   const Vec3 e = attitudeErrorRad(ahrs_.q(), levelTarget(yaw_target_));
   const float lim[3] = {s_.max_rate_rp, s_.max_rate_rp, s_.max_rate_y};
   const float ev[3] = {e.x, e.y, e.z};
